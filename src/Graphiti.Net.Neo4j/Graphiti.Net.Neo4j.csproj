@@ -8,7 +8,15 @@
   <ItemGroup>
     <PackageReference Include="Neo4j.Driver" />
     <ProjectReference Include="../Graphiti.Net/Graphiti.Net.csproj" />
+    <!-- For compiling only. The assembly ships inside Graphiti.Net, so this package has no PyCompat dependency and holds no copy. -->
+    <ProjectReference Include="../Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" PrivateAssets="all" />
   </ItemGroup>
+  <!-- The package uses internal members of Graphiti.Net, so it needs the exact version. -->
+  <Target Name="PinGraphitiNetVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'Graphiti.Net'" ProjectVersion="[$(Version)]" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <!-- Only the lead changes this list (port/RULES.md, R3). -->
     <InternalsVisibleTo Include="Graphiti.Net.JudgeHost" />

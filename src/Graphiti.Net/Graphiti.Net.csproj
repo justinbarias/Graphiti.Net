@@ -12,8 +12,33 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Microsoft.Extensions.Resilience" />
-    <ProjectReference Include="../Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" />
+    <!-- PyCompat ships inside this package and is no package of its own (plan 0005, task 7). PrivateAssets keeps it out of the nuspec.
+         It stops the assembly from flowing to a project that references this one, so such a project references PyCompat itself. -->
+    <ProjectReference Include="../Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" PrivateAssets="all" />
   </ItemGroup>
+  <PropertyGroup>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludePyCompatInPackage</TargetsForTfmSpecificBuildOutput>
+    <TargetsForTfmSpecificDebugSymbolsInPackage>$(TargetsForTfmSpecificDebugSymbolsInPackage);IncludePyCompatSymbolsInPackage</TargetsForTfmSpecificDebugSymbolsInPackage>
+  </PropertyGroup>
+  <Target Name="IncludePyCompatInPackage">
+    <MSBuild Projects="../Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" Targets="GetTargetPath" Properties="TargetFramework=$(TargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_PyCompatDll" />
+    </MSBuild>
+    <ItemGroup>
+      <BuildOutputInPackage Include="@(_PyCompatDll)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="IncludePyCompatSymbolsInPackage">
+    <MSBuild Projects="../Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" Targets="GetTargetPath" Properties="TargetFramework=$(TargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_PyCompatDllForSymbols" />
+    </MSBuild>
+    <ItemGroup>
+      <TfmSpecificDebugSymbolsFile Include="@(_PyCompatDllForSymbols->'%(RootDir)%(Directory)%(Filename).pdb')">
+        <TargetPath>Graphiti.Net.PyCompat.pdb</TargetPath>
+        <TargetFramework>$(TargetFramework)</TargetFramework>
+      </TfmSpecificDebugSymbolsFile>
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <!-- Only the lead changes this list (port/RULES.md, R3). -->
     <InternalsVisibleTo Include="Graphiti.Net.Neo4j" />

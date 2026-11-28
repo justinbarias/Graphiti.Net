@@ -18,4 +18,13 @@
     <Description>A .NET port of Graphiti, the temporal knowledge graph library by Zep.</Description>
     <PackageTags>graphiti;knowledge-graph;temporal;rag;agents;memory</PackageTags>
   </PropertyGroup>
+
+  <!-- Repository and source link metadata. The SDK has SourceLink for GitHub built in, so no package is needed. -->
+  <PropertyGroup>
+    <RepositoryUrl>https://github.com/justinbarias/Graphiti.Net</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/justinbarias/Graphiti.Net</PackageProjectUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
 </Project>

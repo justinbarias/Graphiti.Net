@@ -1091,7 +1091,7 @@ Checked on 2026-11-25. Upstream paths are under `.upstream/graphiti/graphiti_cor
 | # | Question | Owner | Needed before |
 | --- | --- | --- | --- |
 | 1 | The Learn pages of `Microsoft.Extensions.AI.Abstractions` show version 10.11.0. Nobody inspected the 11.0.1 assembly. Make sure that each member of the table above exists when the package first enters `Directory.Packages.props`. | Lead | The adapter unit |
-| 2 | `PyCompat` is a third assembly. Does it ship inside the `Graphiti.Net` package or as its own package? `ValidationException` lives in it. | Maintainer | Plan 0005 |
+| 2 | Answered 2026-11-29 (decision D56): `PyCompat` ships inside the `Graphiti.Net` package. `ValidationException` lives in it. | Maintainer | Plan 0005 |
 | 3 | Does the port need `OpenTelemetry.Api`? Lead choice L9 needs only `System.Diagnostics`. | Lead, then the maintainer for the library table | The `tracer` unit |
 | 4 | `IHttpClientFactory` is in the package `Microsoft.Extensions.Http`, not in the box as the library table says. The decisions client needs a row for it, or it takes an `HttpClient` directly. | Maintainer | The decisions client unit |
 | 5 | Prompt overrides, routing, and the decisions client have no judge scenario (GAPS J13, debt T12). They are public in M1 with end-to-end tests only, until a scenario exists. | Lead | Gate 4 |
