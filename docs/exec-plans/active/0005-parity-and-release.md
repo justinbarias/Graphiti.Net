@@ -251,4 +251,6 @@ Codex review (gpt-6-astra, high effort) of the packages and the workflow, 3 `imp
 
 Two gate runs of the lead failed in the flow layer only, because the judge database was stopped and then `NEO4J_URI` was not set. The host refused each flow case on the shared database, and the quickstart graph kept its counts (595 entities, 478 episodes, 1,769 facts).
 
+The first CI run failed in one test: `ContinuousIntegrationBuild` was on for each project, and `PublicSurfaceTests` finds its list by its source path. The property is now on for the projects in `src/` only. The lead ran the gate and the packing again with `GITHUB_ACTIONS=true`.
+
 Not checked: a restore from nuget.org, because the packages are not published.
