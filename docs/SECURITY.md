@@ -30,4 +30,4 @@ Graphiti.Net sends no usage telemetry. Upstream's PostHog client is not ported (
 
 ## Reports
 
-No security policy file exists yet. Before the first public release, add `SECURITY.md` at the root with a contact.
+[SECURITY.md](../SECURITY.md) at the root names the supported version and the way to report. A report goes through GitHub private vulnerability reporting, so the repository holds no contact address.

@@ -13,5 +13,7 @@
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <ProjectReference Include="../../../src/Graphiti.Net/Graphiti.Net.csproj" />
     <ProjectReference Include="../../../src/Graphiti.Net.Neo4j/Graphiti.Net.Neo4j.csproj" />
+    <!-- The package form of Graphiti.Net carries this assembly. A project reference does not pass it on. -->
+    <ProjectReference Include="../../../src/Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" />
   </ItemGroup>
 </Project>

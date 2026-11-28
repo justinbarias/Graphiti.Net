@@ -12,7 +12,7 @@ Port phases 7 and 8. Starts after plan 0004. Ends with M1.
 | 4 | Done 2026-11-28. Write the C# quickstart in `examples/Quickstart`. Run it against Neo4j with a real LLM. The quickstart is interactive (see below). | Workhorse, Sonnet 5.5, medium | The run output, and the text of one chat session. The maintainer supplies the key. |
 | 5 | Close debt T1, T2, and T3: run the gate in the devcontainer, in a cloud session, and in CI. | Lead, Fable 5.2, medium | The output from each environment. |
 | 6 | Run `scripts/mutate.sh`. Record the baseline score for M3. | Lead, Fable 5.2, medium | The score, in QUALITY_SCORE.md. |
-| 7 | Package: README for NuGet, package icon, symbols, SourceLink, the NOTICE file inside each package. Add a root security policy. | Workhorse, Sonnet 5.5, medium | `dotnet pack -c Release` produces both packages. A scratch project installs them from a local feed and runs the quickstart. |
+| 7 | Done 2026-11-29. Package: README for NuGet, package icon, symbols, SourceLink, the NOTICE file inside each package. Add a root security policy. | Workhorse, Sonnet 5.5, medium | `dotnet pack -c Release` produces both packages. A scratch project installs them from a local feed and runs the quickstart. |
 | 8 | Integrated adversarial pass over the full diff. | Reviewer of the maintainer's choice | No open `important` finding. |
 | 9 | Blocked. The maintainer paused this task on 2026-11-28. Build the typed entity types and edge types: the section "Typed entity types and edge types" of [the public surface design](../../design-docs/public-surface-design.md). Start after the branch `port/public-surface` is on `main`. Finish before tasks 4 and 7, so that the quickstart and the package README show the typed form. First the lead gives decisions A1 to A13 a number in `port/DECISIONS.md` and adds the class name to `GraphTypeDefinition` (decision A4). Answer open points P1 to P3 of the section with a test before the reader depends on them. Use a stack of small pull requests: the builder change, the reader with the attributes, the ontology with the registration, and the read path. | Workhorse, Opus 5.5, medium. The lead reviews each layer. One adversarial review for each layer before its commit. | `scripts/check.sh --test` passes, and the judge result does not change. Typed classes for the five judge fixtures give the same names, descriptions, fields, and schema text as the fixture descriptors of the judge host. The edge names are `LIKES` and `WORKS_AT`. One end-to-end test with the scripted chat client makes two calls, one with the typed ontology and one with the lower-level lists. Both send the same model requests. One end-to-end test reads a result with `Is<T>()` and `As<T>()`. One test exists for each row of the error table. |
 | 10 | Add a GitHub workflow that publishes both packages to nuget.org with NuGet trusted publishing. A version tag starts it. It runs the gate, packs both packages, and pushes them with a short-lived key from the OIDC token of the run. The repository holds no API key. Start after task 7. | Workhorse, Sonnet 5.5, medium | The workflow file, and one run that packs both packages and stops before the push. The first real push needs the maintainer's approval. |
@@ -234,3 +234,21 @@ The maintainer applied the judge change by hand, and pull request 70 merged it. 
 Not explained: in one full run of the copy, the flow cases `flow.hand.guard_empty_episode` and `flow.hand.guard_invisible_chars` failed, and the next full run passed. Another session ran a gate on the shared judge database at that time (debt T32).
 
 Not checked: one accepted case, `pure.prompts.prompt_config.LLMModel.blank_id_raises`, mixes a blank id with a wrong-type field. So the judge has no case that shows a blank id alone.
+
+### Task 7, the packages, 2026-11-29
+
+A Sonnet 5.5 workhorse at medium effort built the packages, and the lead checked them. The maintainer decided the place of `PyCompat`, the contact for reports, and the license notices (decision D56), and approved the icon. Task 9 is paused, so the README samples show the form that the code has now.
+
+| Command | Result |
+| --- | --- |
+| `scripts/check.sh --test` with `NEO4J_URI=bolt://localhost:7688` | Passed. 19,458 tests, 0 failed. Judge: 1,999 of 1,999, 45 accepted differences. |
+| `scripts/pack.sh --test --smoke`, the same database | Passed. The same tests and the whole judge on the Release build. 2 nupkg and 2 snupkg. `check_packages.py`: each check ok. The packed DLLs are the files that the tests ran. |
+| The quickstart server in a scratch project with the two packages from the local feed, on the graph of the group `online-safety-act-2021` | The server started. One question gave 2 tool calls and an answer with sections of the Act and the Bill. No error in the log. |
+
+The proof that `check_packages.py` finds faults, one fault at a time: no `PyCompat` DLL, a `PyCompat` dependency, a loose version of `Graphiti.Net`, a changed notices file, no `PyCompat` PDB, the PDB of the Debug build, and a SourceLink of another commit. Each fault gave one or more `FAIL` lines and the exit code 1.
+
+Codex review (gpt-6-astra, high effort) of the packages and the workflow, 3 `important` findings and 1 nit, all fixed: a rerun lost the symbols, the gate tested other files than the packages hold, the check accepted a PDB of another build, and the notices file held a part of a sentence.
+
+Two gate runs of the lead failed in the flow layer only, because the judge database was stopped and then `NEO4J_URI` was not set. The host refused each flow case on the shared database, and the quickstart graph kept its counts (595 entities, 478 episodes, 1,769 facts).
+
+Not checked: a restore from nuget.org, because the packages are not published.
