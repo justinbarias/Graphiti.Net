@@ -18,6 +18,16 @@ using static Graphiti.Port.Evaluation.MaintenanceHelpersValuesTests;
 // (LoopGuard.RunAsync, a body with no await): no other ported code, for example a commit of the phases tests, runs
 // between its calls or changes the cache at the same time. The classes that read the state of the cache are in this
 // collection, and xunit runs the classes of one collection one after the other.
+//
+// The collection runs alone. A body that fills the cache loads about DIGEST_CACHE_SIZE units in one turn, which holds
+// the one scheduler thread for about 0.4 seconds on a fast machine and for seconds on a CI runner. A body of another
+// class waits behind each such turn, and three turns in a row passed its limit of 4 seconds (LoopGuard) in CI on
+// 2026-11-29. LoopGuard.RunAloneAsync fails such a body if another guarded body is in flight.
+[CollectionDefinition(DeltaValuesTests.DigestCacheGroup, DisableParallelization = true)]
+public class DeltaDigestCacheIsolation
+{
+}
+
 [Collection(DigestCacheGroup)]
 public class DeltaValuesTests
 {
@@ -113,7 +123,7 @@ public class DeltaValuesTests
             filler.Add(Unit(1000 + i, "committed", fillerChangeSet.ToBytes()));
         }
 
-        var (one, two, otherStatus, otherGroup, three) = await LoopGuard.RunAsync(
+        var (one, two, otherStatus, otherGroup, three) = await LoopGuard.RunAloneAsync(
             () =>
             {
                 var one = DeltaModule.LoadDeltaDigests("cache", first).Digests;
@@ -122,9 +132,8 @@ public class DeltaValuesTests
                 var otherGroup = DeltaModule.LoadDeltaDigests("cache2", first[..1]).Digests;
                 DeltaModule.LoadDeltaDigests("cache", filler);
                 var three = DeltaModule.LoadDeltaDigests("cache", first).Digests;
-                return Task.FromResult((one, two, otherStatus, otherGroup, three));
-            },
-            seconds: 30);
+                return (one, two, otherStatus, otherGroup, three);
+            });
 
         Assert.Equal(PyJson.Dumps(cache["again"]), PyJson.Dumps(one.Zip(two).Select(p => (object?)ReferenceEquals(p.First, p.Second)).ToList()));
         Assert.Equal((bool)cache["other_status"]!, ReferenceEquals(otherStatus[0], one[0]));
@@ -407,14 +416,7 @@ public class DeltaDigestCacheTests
     }
 
     // The body runs in one turn of the scheduler: it has no await, so no other ported code runs between its calls.
-    private static Task OneTurn(Action body) =>
-        LoopGuard.RunAsync(
-            () =>
-            {
-                body();
-                return Task.CompletedTask;
-            },
-            seconds: 30);
+    private static Task OneTurn(Action body) => LoopGuard.RunAloneAsync(body);
 
     private static UnitDigest Load(string groupId, long seq, byte[] payload) =>
         DeltaModule.LoadDeltaDigests(groupId, [DeltaValuesTests.Unit(seq, "committed", payload)]).Digests[0];
