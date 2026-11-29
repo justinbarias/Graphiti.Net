@@ -10,7 +10,7 @@ data = "docs/generated/command-center.data.json"   # scripts/command_center_data
 order = [
   "Repository and tooling", "Judge", "Source preparation", "Rulebook", "Public surface", "PyCompat", "Test quality", "Pilot",
   "Core skeleton", "Foundations", "Graph types", "Model boundary", "Prompts", "Neo4j driver", "Search", "Maintenance",
-  "Ingestion", "Facade", "Parity", "Release",
+  "Ingestion", "Facade", "Parity", "Release", "PostgreSQL driver", "Answer quality",
 ]
 
 # A task key, or a pattern, to a feature. An exact key wins over a pattern. The first pattern that matches wins.
@@ -44,6 +44,9 @@ order = [
 "0005-8" = "Parity"
 "0005-9" = "Public surface"
 "0005-10" = "Release"
+"0005-11" = "Public surface"
+"0006-*" = "PostgreSQL driver"
+"0007-*" = "Answer quality"
 
 # The gate log in port/DECISIONS.md holds the dates. The data file copies them from there.
 [[gates]]
