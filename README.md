@@ -2,7 +2,7 @@
 
 A .NET 10 port of [Graphiti](https://github.com/getzep/graphiti), the temporal context graph library by Zep.
 
-Status: preview. The port follows Graphiti 0.32.0, and the whole judge passes with 45 accepted differences. Two packages hold the code: `Graphiti.Net` and `Graphiti.Net.Neo4j`. Nobody has published them yet.
+Status: preview. The port follows Graphiti 0.32.0, and the whole judge passes with 45 accepted differences. Two packages are on nuget.org: [Graphiti.Net](https://www.nuget.org/packages/Graphiti.Net) and [Graphiti.Net.Neo4j](https://www.nuget.org/packages/Graphiti.Net.Neo4j), version `0.1.0-preview.1`.
 The [product specification](docs/product-specs/spec.md) holds the roadmap and the MVP goal. [port/STATE.md](port/STATE.md) tells where the port stands.
 [examples/Quickstart](examples/Quickstart) is an interactive example that you can run from this repository.
 

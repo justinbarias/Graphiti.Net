@@ -15,7 +15,7 @@ Port phases 7 and 8. Starts after plan 0004. Ends with M1.
 | 7 | Done 2026-11-29. Package: README for NuGet, package icon, symbols, SourceLink, the NOTICE file inside each package. Add a root security policy. | Workhorse, Sonnet 5.5, medium | `dotnet pack -c Release` produces both packages. A scratch project installs them from a local feed and runs the quickstart. |
 | 8 | Integrated adversarial pass over the full diff. | Reviewer of the maintainer's choice | No open `important` finding. |
 | 9 | Blocked. The maintainer paused this task on 2026-11-28. Build the typed entity types and edge types: the section "Typed entity types and edge types" of [the public surface design](../../design-docs/public-surface-design.md). Start after the branch `port/public-surface` is on `main`. Finish before tasks 4 and 7, so that the quickstart and the package README show the typed form. First the lead gives decisions A1 to A13 a number in `port/DECISIONS.md` and adds the class name to `GraphTypeDefinition` (decision A4). Answer open points P1 to P3 of the section with a test before the reader depends on them. Use a stack of small pull requests: the builder change, the reader with the attributes, the ontology with the registration, and the read path. | Workhorse, Opus 5.5, medium. The lead reviews each layer. One adversarial review for each layer before its commit. | `scripts/check.sh --test` passes, and the judge result does not change. Typed classes for the five judge fixtures give the same names, descriptions, fields, and schema text as the fixture descriptors of the judge host. The edge names are `LIKES` and `WORKS_AT`. One end-to-end test with the scripted chat client makes two calls, one with the typed ontology and one with the lower-level lists. Both send the same model requests. One end-to-end test reads a result with `Is<T>()` and `As<T>()`. One test exists for each row of the error table. |
-| 10 | In progress. Add a GitHub workflow that publishes both packages to nuget.org with NuGet trusted publishing. A version tag starts it. It runs the gate, packs both packages, and pushes them with a short-lived key from the OIDC token of the run. The repository holds no API key. Start after task 7. | Workhorse, Sonnet 5.5, medium | The workflow file, and one run that packs both packages and stops before the push. The first real push needs the maintainer's approval. |
+| 10 | Done 2026-11-29. Add a GitHub workflow that publishes both packages to nuget.org with NuGet trusted publishing. A version tag starts it. It runs the gate, packs both packages, and pushes them with a short-lived key from the OIDC token of the run. The repository holds no API key. Start after task 7. | Workhorse, Sonnet 5.5, medium | The workflow file, and one run that packs both packages and stops before the push. The first real push needs the maintainer's approval. |
 
 ## The interactive quickstart (task 4)
 
@@ -253,4 +253,23 @@ Two gate runs of the lead failed in the flow layer only, because the judge datab
 
 The first CI run failed in one test: `ContinuousIntegrationBuild` was on for each project, and `PublicSurfaceTests` finds its list by its source path. The property is now on for the projects in `src/` only. The lead ran the gate and the packing again with `GITHUB_ACTIONS=true`.
 
-Not checked: a restore from nuget.org, because the packages are not published.
+The restore from nuget.org was checked after the release (task 10).
+
+### Task 10, the publish workflow and the first release, 2026-11-29
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| 46203869545, by hand | `71d6fd0` | Failed in the gate: the flow case of debt T32. |
+| 46206953342, by hand | `ceaec92` | Failed in the gate: a race in `ModelAdapterCancellationTests`, fixed in pull request 82. |
+| 46211769644, by hand | `8cd0539` | Passed and stopped before the push. 19,458 tests and the judge with 1,999 of 1,999, on Debug and on Release. Each package check ok. |
+| 46214021053, tag `v0.1.0-preview.1` | `8cd0539` | Passed. The maintainer approved the job `publish` in the environment `nuget`. It exchanged the OIDC token for a key and pushed two packages and two symbol packages. |
+
+After the release, a scratch project with nuget.org as its only source ran `dotnet add package Graphiti.Net.Neo4j --prerelease`, compiled the README sample, and started. The package `Graphiti.Net` names the commit `8cd0539` and has the signature of nuget.org.
+
+The maintainer chose this release with gate 4, task 8, and debt T33 open.
+
+Not checked: the search index of nuget.org, which did not list the packages some minutes after the push.
+
+### Debt T32, the cause, 2026-11-29
+
+Step 35 of `flow.direct.isolation_public_search` calls `get_nodes_and_edges_by_episode` with two episodes. Upstream reads the episodes with a query that has no `ORDER BY` (upstream defect U6), and passes their UUIDs in that order to the next query. The judge compared that list in order. The names that the judge gives to UUIDs come from the content of all steps, so the first printed differences were far from the cause. A saved failing result gave 599 differences on the old golden file and 0 on the new one. The step now has `unordered_params` (pull request 81). 20 rounds of the flow layer had no failure.
