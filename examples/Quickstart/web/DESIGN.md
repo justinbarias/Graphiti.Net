@@ -57,6 +57,10 @@ typography:
     fontFamily: "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"
     fontSize: "0.8rem"
     fontWeight: 600
+  footnote:
+    fontFamily: "system-ui, -apple-system, \"Segoe UI\", sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 600
   code:
     fontFamily: "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"
     fontSize: "0.87em"
@@ -81,6 +85,8 @@ typography:
     letterSpacing: "0.04em"
 rounded:
   control: "3px"
+  footnote: "9px"
+  footnote-row: "12px"
   conversation: "16px"
   capsule: "26px"
   reader-message: "18px 18px 4px 18px"
@@ -120,6 +126,26 @@ components:
   tool-call-row-selected:
     backgroundColor: "{colors.ground}"
     textColor: "{colors.ink}"
+  footnote:
+    backgroundColor: "{colors.rail-3}"
+    textColor: "{colors.rail-ink}"
+    typography: "{typography.footnote}"
+    rounded: "{rounded.footnote}"
+    padding: "1px 6px"
+  footnote-selected:
+    backgroundColor: "{colors.rail-ink}"
+    textColor: "{colors.rail}"
+  footnote-row:
+    textColor: "{colors.rail-ink}"
+    typography: "{typography.data}"
+    rounded: "{rounded.footnote-row}"
+    padding: "5px 8px"
+  footnote-row-selected:
+    backgroundColor: "{colors.ground}"
+    textColor: "{colors.ink}"
+  cited-section-summary:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.ground}"
   event-list:
     textColor: "{colors.ink-2}"
     typography: "{typography.label}"
@@ -165,8 +191,8 @@ components:
 The page pairs a blue conversation rail with a light result area. Lines connect entities and carry the colors of their source sections.
 Dates, rules, and compact rows organize the result. The graph, ruler, table, and section texts share one focus state.
 
-This record describes the current source in [globals.css](app/globals.css), [page.tsx](app/page.tsx), [inspector.tsx](app/inspector.tsx), [graph.tsx](app/graph.tsx), and [tool-call.tsx](app/tool-call.tsx).
-[store.tsx](app/store.tsx) and [result.ts](app/result.ts) define selection, section order, and graph data.
+This record describes the current source in [globals.css](app/globals.css), [page.tsx](app/page.tsx), [inspector.tsx](app/inspector.tsx), [answer.tsx](app/answer.tsx), [graph.tsx](app/graph.tsx), and [tool-call.tsx](app/tool-call.tsx).
+[store.tsx](app/store.tsx), [result.ts](app/result.ts), and [citations.ts](app/citations.ts) define selection, section order, graph data, and footnotes.
 [PRODUCT.md](PRODUCT.md) supplies the product context. This record covers this page only.
 
 **Key Characteristics:**
@@ -243,6 +269,7 @@ The sans stack serves the interface. The mono stack serves tool names, code, and
 | `data` | The table, fact detail, section key, call buttons, and rail description. |
 | `label` | Event rows, ruler rows, and call status text. |
 | `tool-name` | The tool name inside a call row. |
+| `footnote` | The footnote numbers inside an answer. |
 | `code` | Code and raw result text, relative to their parent size. |
 | `entity` | Graph entity labels. |
 | `relation` | Graph relation labels. |
@@ -346,6 +373,23 @@ The round send button uses rail ink over rail blue. Its disabled state uses `rai
 The reader message uses `rail-3` and soft corners with one tight corner at the lower right.
 The welcome input aligns with the heading and example questions without extra horizontal wrapper padding.
 The file menu button stays hidden because this page accepts no file.
+
+### Answer
+
+An answer uses the body size in the rail. Weight, rules, and space give its markdown rank, as in the fact table.
+Headings use the section title size, or the body size at the lower level, with weight 700. They start at heading level 2, because the rail holds the page title.
+A quote block uses `rail-2`, a `16px` radius, and `10px 14px` padding. It has no side border and no italics.
+A table uses the data size, a `2px` rail ink rule under its header, and thin `rail-rule` rules. A table wider than the rail scrolls, and the keyboard can focus it.
+The answer shows no image and no HTML, and it links only to `https` addresses.
+
+### Footnotes
+
+A footnote is a number after a statement, in a `rail-3` capsule of `1px 6px` padding and a `9px` radius.
+It is a link with the name of its section as its label, and it never goes alone to the next line.
+The selected footnote and the footnote under the pointer use rail ink fill and rail text.
+The list of footnotes shows when the answer is complete, after a thin rule. Each row has the number, the section, and its place or the change of the Bill.
+A row under the pointer uses `rail-2`. The selected row uses ground fill and ink text.
+A footnote uses no source color. A reference that no tool result of the conversation has is plain text.
 
 ### Tool call row
 
@@ -459,6 +503,10 @@ The summary shows a source mark, section name, and source chain. Its text contro
 Sections without a matching fact use a hollow neutral mark and a text-search label.
 The paragraphs preserve line breaks. Open paragraphs have a `16px` bottom margin.
 Hover on a sourced section highlights matching facts. The summary retains native keyboard operation for disclosure.
+A footnote opens its section, scrolls to it, and moves the keyboard focus to the summary.
+The cited section has an ink summary with ground text and the footnote number, a sheet background, and a `2px` ink rule at its end.
+A button under its text leads back to the footnote. Another selection removes the cited state.
+If the section states a fact, the footnote also pins the section, so unrelated data dims.
 The code does not connect keyboard focus on a summary to shared graph focus.
 
 ### Result states

@@ -4,7 +4,10 @@
 
 import { z } from "zod";
 
-const sourceSchema = z.object({ section_id: z.string(), chain: z.string() });
+// The reference of a section: the first eight hexadecimal digits of the uuid of its episode.
+const refSchema = z.string().regex(/^[0-9a-f]{8}$/);
+// A source has no reference if the text of its section is not in the result.
+const sourceSchema = z.object({ ref: refSchema.nullable().default(null), section_id: z.string(), chain: z.string() });
 const entitySchema = z.object({ uuid: z.string(), name: z.string(), labels: z.array(z.string()).default([]) });
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
 const factSchema = z.object({
@@ -17,7 +20,7 @@ const factSchema = z.object({
   invalid_at: dateSchema,
   sources: z.array(sourceSchema).default([]),
 });
-const sectionSchema = z.object({ section_id: z.string(), chain: z.string(), text: z.string() });
+const sectionSchema = z.object({ ref: refSchema, section_id: z.string(), chain: z.string(), text: z.string() });
 const resultSchema = z.object({
   query: z.string().default(""),
   count: z.number().default(0),

@@ -987,6 +987,50 @@ pre {
   white-space: pre-wrap;
 }
 
+/* The section that a footnote of the answer opened. It has the fill of a selected control, and no colour of its own. */
+.sections details {
+  scroll-margin-top: 12px;
+}
+
+.sections details[data-cited="true"] {
+  background: var(--sheet);
+  border-bottom: 2px solid var(--ink);
+}
+
+.sections details[data-cited="true"] summary {
+  padding-inline: 10px;
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.sections details[data-cited="true"] summary :is(span, em, small) {
+  color: inherit;
+}
+
+.sections details[data-cited="true"] p {
+  padding: 10px 10px 0;
+}
+
+.cited-as {
+  font-size: 0.87rem;
+}
+
+.sections .back {
+  margin: 0 10px 14px;
+  padding: 3px 12px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: none;
+  color: var(--ink);
+  font: 600 0.87rem var(--sans);
+  cursor: pointer;
+}
+
+.sections .back:hover {
+  background: var(--ink);
+  color: var(--ground);
+}
+
 .raw {
   margin-top: 36px;
   font-size: 0.87rem;
@@ -1287,6 +1331,236 @@ pre {
 /* The page takes no file, so the button that adds one is not shown. */
 .rail [data-testid="copilot-add-menu-button"] {
   display: none;
+}
+
+/* The answer. The rail is narrow, so the parts of the markdown have one text size. Weight, rules, and space carry the rank. */
+
+.answer {
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.answer :is(p, ul, ol, blockquote, pre, hr) {
+  margin: 0 0 12px;
+}
+
+.answer :is(h2, h3) {
+  margin: 22px 0 6px;
+  color: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.answer h3 {
+  font-size: 15px;
+}
+
+.answer > div > div > :first-child,
+.answer li > :first-child {
+  margin-top: 0;
+}
+
+.answer :is(ul, ol) {
+  padding-left: 1.35em;
+}
+
+.answer ul {
+  list-style: disc;
+}
+
+.answer ol {
+  list-style: decimal;
+}
+
+.answer li {
+  margin: 0 0 6px;
+  padding: 0;
+}
+
+.answer li > :is(ul, ol) {
+  margin: 6px 0 0;
+}
+
+.answer li > p {
+  margin: 0 0 6px;
+}
+
+.answer li::marker {
+  color: var(--rail-ink-2);
+}
+
+.answer strong {
+  color: inherit;
+  font-weight: 700;
+}
+
+.answer blockquote {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--rail-2);
+  color: inherit;
+  font-style: normal;
+  font-weight: 400;
+  quotes: none;
+}
+
+.answer blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.answer :is(code, pre) {
+  background: var(--rail-2);
+  color: inherit;
+  border-radius: 3px;
+  font-weight: 400;
+}
+
+.answer code {
+  padding: 1px 4px;
+}
+
+.answer pre {
+  padding: 10px 14px;
+  overflow-x: auto;
+}
+
+.answer pre code {
+  padding: 0;
+}
+
+.answer hr {
+  border: 0;
+  border-top: 1px solid var(--rail-rule);
+}
+
+.answer-table {
+  margin: 0 0 14px;
+  overflow-x: auto;
+}
+
+.answer table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: 0.87rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
+.answer :is(th, td) {
+  min-width: 96px;
+  padding: 6px 12px 6px 0;
+  border: 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.answer th {
+  border-bottom: 2px solid var(--rail-ink);
+  color: inherit;
+  font-weight: 700;
+}
+
+.answer td {
+  border-bottom: 1px solid var(--rail-rule);
+}
+
+.answer a:focus-visible,
+.answer-table:focus-visible {
+  outline-color: var(--rail-ink);
+}
+
+/* A footnote: a small number after a statement. It opens the text of its section in the result area. */
+
+.answer sup {
+  position: static;
+  margin-left: 2px;
+  font-size: 0.75rem;
+  line-height: 0;
+  vertical-align: 0.4em;
+  white-space: nowrap;
+}
+
+.answer a.footnote {
+  color: var(--rail-ink);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background var(--step), color var(--step);
+}
+
+.answer sup a.footnote {
+  /* It stays inline, so a number never goes alone to the next line. */
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--rail-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.answer sup a.footnote:hover,
+.answer sup a.footnote[aria-current="true"] {
+  background: var(--rail-ink);
+  color: var(--rail);
+}
+
+.footnotes {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rail-rule);
+}
+
+.answer .footnotes h2 {
+  margin: 0 0 4px;
+  font-size: 0.87rem;
+}
+
+.answer .footnotes ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.answer .footnotes li {
+  margin: 0;
+}
+
+.answer .footnotes a.footnote {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 4px;
+  margin-inline: -8px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  font-size: 0.87rem;
+  line-height: 1.35;
+}
+
+.answer .footnotes a.footnote:hover {
+  background: var(--rail-2);
+}
+
+.answer .footnotes a.footnote[aria-current="true"] {
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.footnotes b {
+  font-variant-numeric: tabular-nums;
+}
+
+.footnotes small {
+  display: block;
+  color: var(--rail-ink-2);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.footnotes a[aria-current="true"] small {
+  color: var(--ink-2);
 }
 
 /* The question of the reader: a soft shape at the right, with one tight corner at the side of the speaker. */
