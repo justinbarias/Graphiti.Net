@@ -101,7 +101,7 @@ A port of upstream `server/graph_service` to ASP.NET Core minimal APIs.
 - The deferred model clients: BGE reranker, Gemini reranker, GLiNER2, Jev.
 - A repeatable process to move the pin forward to newer upstream commits. The upstream `spec/` folder describes the designs that newer work builds on.
 
-### M6. Azure Database for PostgreSQL driver
+### M6. A relational driver for Azure: SQL Server first, then PostgreSQL
 
 The requirement is a graph database that runs on Azure as a native service.
 The first plan was Azure Cosmos DB for Apache Gremlin. That API has no vector search, no scored full-text search, and no transactions.
@@ -109,8 +109,9 @@ On 2026-11-28 the maintainer chose Azure Database for PostgreSQL flexible server
 [The Azure driver exploration](../design-docs/azure-driver-exploration.md) holds the comparison and each decision.
 
 This driver has no upstream equivalent, so no differential oracle exists for it.
-The feasibility spike runs after M1, as [plan 0006](../exec-plans/active/0006-postgresql-driver-spike.md).
-The spike must show how far the full-text order of PostgreSQL differs from Neo4j, because PostgreSQL does not rank with BM25.
+On 2026-11-30 the maintainer changed the order: SQL Server 2025 and Azure SQL Database come first, with the built-in full-text search, and PostgreSQL comes after.
+The feasibility spike for SQL Server runs after M1, as [plan 0008](../exec-plans/active/0008-sqlserver-driver-spike.md). It must show how long the full-text index lags behind a write.
+The spike for PostgreSQL is [plan 0006](../exec-plans/active/0006-postgresql-driver-spike.md). It must show how far the full-text order of PostgreSQL differs from Neo4j, because PostgreSQL does not rank with BM25.
 The maintainer decides whether to build the driver after the spike report. The build is this milestone.
 
 ## Non-goals
