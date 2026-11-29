@@ -810,7 +810,9 @@ Reply mapping:
 The retry is upstream's: 4 attempts, with the wait of rule R16. A provider SDK can add its own retries below the adapter.
 After the fourth attempt the caller gets the last exception: `RateLimitException`, `EmptyResponseException`, `JsonException`, or the `HttpRequestException` that wraps the provider exception.
 
-The adapter does not strip a markdown code fence from the reply. Upstream's generic client does that, and the base path does not. See open question 8.
+Decision D57 of 2026-11-29 amends this section: [the structured output design](structured-output-design.md) adds a mode that sends the schema in the request.
+
+The adapter does not strip a markdown code fence from the reply. Upstream's generic client does that, and the base path does not. Decision D57 changes this: the adapter strips the fence. See open question 8.
 
 ### Call information for host middleware and for the judge
 
