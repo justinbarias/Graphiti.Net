@@ -63,7 +63,7 @@ Each of these stops for the maintainer before work continues.
 | # | Task | Owner, model, effort | Acceptance evidence |
 | --- | --- | --- | --- |
 | 1 | Done 2026-11-30. Write a Dockerfile in `spikes/sqlserver/` that starts from the SQL Server 2025 image and installs `mssql-server-fts`. With approval, build it and start it on this machine. This task comes first, because each later task needs the container. | Lead, Fable 5.2, medium | The container reaches a healthy state. `SELECT FULLTEXTSERVICEPROPERTY('IsFullTextInstalled')` returns 1. A `vector(1024)` column accepts a row. The report gives the image size, the start time, and each warning of the emulation. If the container does not run here, the task stops and the maintainer decides. |
-| 2 | Write the schema for the four kinds: tables, indexes, the `vector` columns, and one full-text index for each table with the stop list off. Create the schema under `sp_getapplock`, and create only the objects that are missing. Bring the schema to the maintainer. | Lead, Opus 5.5, medium | The schema file. Each `CREATE` statement runs on the container. Two processes that create the schema at the same time both end with no error, and a second run changes nothing. The maintainer approved the schema. |
+| 2 | Done 2026-11-30. Write the schema for the four kinds: tables, indexes, the `vector` columns, and one full-text index for each table with the stop list off. Create the schema under `sp_getapplock`, and create only the objects that are missing. Bring the schema to the maintainer. | Lead, Opus 5.5, medium | The schema file. Each `CREATE` statement runs on the container. Two processes that create the schema at the same time both end with no error, and a second run changes nothing. The maintainer approved the schema. |
 | 3 | Write save, bulk save, the transaction forms, read by uuid, and read by group. A bulk save sends its rows as one JSON parameter, so that no statement nears the limit of 2,100 parameters. | Workhorse, Sonnet 5.5, medium | A test for each operation passes on the container. A failed statement inside a transaction leaves no row. A bulk save of 1,000 rows passes. |
 | 4 | Measure the full-text index delay. Write a row, then query for it in a loop, for 1 row and for a bulk save of 500 rows. Then write the wait step of the driver: after a write, wait until the table has no pending full-text change, with a time limit. | Workhorse, Opus 5.5, medium | The report gives the delay as a median and a maximum of 50 runs for each size. With the wait step, a search directly after a save finds the row in 50 of 50 runs. The report gives the time that the wait step adds to a save. |
 | 5 | Write the full-text search, the vector search, and the breadth-first search for nodes and for edges, with the `SearchFilters` builder. The full-text search uses `FREETEXTTABLE` and also has a `CONTAINSTABLE` form with the terms joined by `OR`. The breadth-first search is one recursive statement with a depth limit. Run one search with the default concurrency limit of the core. | Workhorse, Opus 5.5, medium | A test for each search passes. The vector score of a known pair equals the Neo4j value to 6 decimal places. The breadth-first search to depth 3 returns the same node set as Neo4j, in one round trip. The group filter is a `WHERE` clause, and a query for one group returns no row of another group. |
@@ -152,3 +152,57 @@ docker run -d --platform linux/amd64 --name graphitinet-sqlserver-spike --env-fi
 ```
 
 The container has no volume, so its data ends with the container. The `sqlserver` service in `docker-compose.yml` is an ask-first item of task 2.
+
+### Task 2: the schema (2026-11-30)
+
+The schema is the file `spikes/sqlserver/schema.sql`. It is one batch with no `GO`, so a client can send it as one command.
+The caller gives one value, the embedding dimension. The maintainer approved the schema for the spike on 2026-11-30.
+
+| Object | Content |
+| --- | --- |
+| `graphiti.schema_info` | One row with the schema version and the embedding dimension |
+| `graphiti.entity_node` | `uuid`, `group_id`, `name`, `summary`, `labels` (JSON), `attributes` (JSON), `name_embedding`, `created_at`, and a persisted SHA-256 of `name` |
+| `graphiti.episodic_node` | `uuid`, `group_id`, `name`, `source`, `source_description`, `content`, `entity_edges` (JSON), `created_at`, `valid_at` |
+| `graphiti.entity_edge` | `uuid`, `group_id`, `source_node_uuid`, `target_node_uuid`, `name`, `fact`, `fact_embedding`, `episodes` (JSON), `attributes` (JSON), `created_at`, `expired_at`, `valid_at`, `invalid_at`, `reference_time` |
+| `graphiti.episodic_edge` | `uuid`, `group_id`, `source_node_uuid`, `target_node_uuid`, `created_at` |
+| Full-text catalog `graphiti_ft` | Three indexes with the columns of the Neo4j full-text indexes, without `group_id`: neutral language, stop list off, automatic change tracking |
+
+Design choices, each with its reason:
+
+- `uuid` is `nvarchar(255)` and `group_id` is `nvarchar(128)`, both with the collation `Latin1_General_100_BIN2`. A clustered index key holds at most 900 bytes, and the key (`group_id`, `uuid`) needs 766. Neo4j has no length limit.
+- The primary key is `uuid`, not clustered. The rows are in the order of (`group_id`, `uuid`), because each search reads one group.
+- A list or a dictionary is JSON text in `nvarchar(max)` with an `ISJSON` check. The native `json` type changed the number `1e2` to `100.0000000000` in a test. The text type returned each number as written.
+- Each time is `datetimeoffset(7)`, which holds the 100-nanosecond ticks and the offset of a .NET `DateTimeOffset`.
+- Each edge has two foreign keys to its end nodes. An edge with a missing end node fails with error 547. The driver must filter such an edge before the write, because Neo4j skips it with no error.
+- A foreign key cannot cascade on two paths to one table. The driver thus deletes the edges of a node before the node.
+- The episodic edge has no full-text index, because it has no text. Neo4j has none for `MENTIONS`.
+- Of the 27 range indexes of Neo4j, the schema has the ones that a query of the slice uses: the group, the uuid, the two ends of each edge, the entity name, and `valid_at` of an episode.
+- The script holds an application lock of the session, not of a transaction, because `CREATE FULLTEXT INDEX` cannot run inside a user transaction.
+
+Evidence, on the container of task 1 with the dimension 1024:
+
+| Check | Result |
+| --- | --- |
+| Each `CREATE` statement runs | Exit code 0. 5 tables, 14 indexes, 4 foreign keys, 6 check constraints, 3 full-text indexes. |
+| A run on a half-made database | The first run stopped after the first table (see below). The next run made the other objects. |
+| A second run | Exit code 0. A snapshot of 42 catalog rows with the creation and change dates is equal before and after. |
+| Two processes at the same time, new database, 5 rounds | Both exit codes 0 in 5 of 5 rounds, with 21 objects and 3 full-text indexes each time |
+| Control: the same script with no lock, 5 rounds | One process failed in 5 of 5 rounds (error 2714 or 1913: the object exists) |
+| Another dimension on the same database | Error 50002 with a clear sentence, exit code 1 |
+| Rows | The exact name lookup separates `Alice` from `alice`. A time with 7 decimal places and `{"age": 30.0}` come back as written. A wrong JSON text fails. |
+
+Facts for the later tasks:
+
+- The persisted hash column needs the session setting `QUOTED_IDENTIFIER ON` for the creation and for each write. `Microsoft.Data.SqlClient` has it on by default. `sqlcmd` has it off unless it gets the option `-I`. The first run of the script failed with error 1934 for that reason. The script now sets it.
+- A new row was visible to a full-text query after about 2.4 seconds, in 2 of 2 tries with one row. Task 4 measures this with 50 runs.
+- `FREETEXTTABLE` adds English word forms even with the neutral language: a query for `work` found a row with `works`. `CONTAINSTABLE` with a quoted term found only the exact term, with no regard to case. Tasks 5 and 6 compare the two forms.
+- The neutral word breaker keeps `alice's`, `e-mail`, and `a.b@acme.com` as terms, and also gives the parts `a`, `b`, `acme`, `com`. Lucene's standard tokenizer splits these in another way. Task 6 reports the effect.
+
+Decisions of the maintainer on 2026-11-30, for the spike:
+
+1. `uuid` has at most 255 characters and `group_id` at most 128. The driver gives a clear error for a longer value.
+2. Each edge keeps its two foreign keys. The driver filters an edge with a missing end node before the write.
+3. The full-text indexes use the neutral language.
+4. The schema name `graphiti`, the table names, and the reduced set of indexes hold for the spike. The report of task 9 proposes the final set.
+
+The `sqlserver` service in `docker-compose.yml` is still open. The spike tests use the container of task 1 until the maintainer decides it.
