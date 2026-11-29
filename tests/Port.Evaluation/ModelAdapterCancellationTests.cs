@@ -47,7 +47,8 @@ public class ModelAdapterCancellationTests
 
         await RunAsync(t => client.PrivateGenerateResponseAsync(Prompt(), null, 100, ModelSize.Medium, null, t), source.Token);
 
-        Assert.Equal([true], chat.CanceledDuringCall);
+        Assert.True(await chat.CanceledDuringCall.Task.WaitAsync(TestContext.Current.CancellationToken));
+        Assert.Single(chat.Calls);
     }
 
     [Fact(Timeout = 10000)]
@@ -63,7 +64,8 @@ public class ModelAdapterCancellationTests
             await RunAsync(
                 t => batch ? embedder.CreateBatchAsync(["a", "bb"], t) : embedder.CreateAsync(["a"], t), source.Token);
 
-            Assert.Equal([true], generator.CanceledDuringCall);
+            Assert.True(await generator.CanceledDuringCall.Task.WaitAsync(TestContext.Current.CancellationToken));
+            Assert.Single(generator.Calls);
         }
     }
 
@@ -78,7 +80,8 @@ public class ModelAdapterCancellationTests
 
         await RunAsync(t => reranker.RankAsync("query", ["alpha"], t), source.Token);
 
-        Assert.Equal([true], chat.CanceledDuringCall);
+        Assert.True(await chat.CanceledDuringCall.Task.WaitAsync(TestContext.Current.CancellationToken));
+        Assert.Single(chat.Calls);
     }
 
     [Fact(Timeout = 10000)]
@@ -91,7 +94,8 @@ public class ModelAdapterCancellationTests
 
         await RunAsync(t => bridge.RankAsync("q", ["a"], t), source.Token);
 
-        Assert.Equal([true], host.CanceledDuringCall);
+        Assert.True(await host.CanceledDuringCall.Task.WaitAsync(TestContext.Current.CancellationToken));
+        Assert.Single(host.Calls);
     }
 
     [Fact(Timeout = 10000)]

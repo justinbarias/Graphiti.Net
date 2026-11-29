@@ -21,8 +21,12 @@ internal sealed class ScriptedChatClient(Func<int, IReadOnlyList<ChatMessage>, C
     /// <summary>An action of the test that runs inside each call, for example a cancel of the caller's token.</summary>
     internal Action? DuringCall { get; set; }
 
-    /// <summary>For each call: whether the token that the host got was canceled after <see cref="DuringCall"/>.</summary>
-    internal List<bool> CanceledDuringCall { get; } = [];
+    /// <summary>
+    /// Ends in the first call, after <see cref="DuringCall"/>: whether the token that the host got was canceled. A cancel
+    /// in <see cref="DuringCall"/> ends the call of the adapter before this host code goes on, on another thread. So a
+    /// test awaits this value and never reads it when the adapter returns.
+    /// </summary>
+    internal TaskCompletionSource<bool> CanceledDuringCall { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>A reply with the given text, finish reason, and usage.</summary>
     internal static ChatResponse Reply(string? text, ChatFinishReason? finishReason = null, UsageDetails? usage = null)
@@ -44,7 +48,7 @@ internal sealed class ScriptedChatClient(Func<int, IReadOnlyList<ChatMessage>, C
             Calls.Add(new HostCall(
                 list.Select(m => (m.Role.Value, m.Text)).ToList(), options, GraphitiModelCall.Current, Asyncio.IsOnLoop));
             DuringCall?.Invoke();
-            CanceledDuringCall.Add(cancellationToken.IsCancellationRequested);
+            CanceledDuringCall.TrySetResult(cancellationToken.IsCancellationRequested);
         }
 
         return Task.FromResult(script(index, list));
@@ -71,7 +75,7 @@ internal sealed class ScriptedEmbeddingGenerator<T>(Func<string, T[]> vectorOf) 
 
     internal Action? DuringCall { get; set; }
 
-    internal List<bool> CanceledDuringCall { get; } = [];
+    internal TaskCompletionSource<bool> CanceledDuringCall { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<GeneratedEmbeddings<Embedding<T>>> GenerateAsync(
         IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -81,7 +85,7 @@ internal sealed class ScriptedEmbeddingGenerator<T>(Func<string, T[]> vectorOf) 
         {
             Calls.Add((inputs, options, GraphitiModelCall.Current, Asyncio.IsOnLoop));
             DuringCall?.Invoke();
-            CanceledDuringCall.Add(cancellationToken.IsCancellationRequested);
+            CanceledDuringCall.TrySetResult(cancellationToken.IsCancellationRequested);
         }
 
         return Task.FromResult(new GeneratedEmbeddings<Embedding<T>>(inputs.Select(i => new Embedding<T>(vectorOf(i)))));
@@ -127,14 +131,14 @@ internal sealed class ScriptedCrossEncoder(IReadOnlyList<(string Passage, double
 
     internal Action? DuringCall { get; set; }
 
-    internal List<bool> CanceledDuringCall { get; } = [];
+    internal TaskCompletionSource<bool> CanceledDuringCall { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<IReadOnlyList<(string Passage, double Score)>> RankAsync(
         string query, IReadOnlyList<string> passages, CancellationToken cancellationToken = default)
     {
         Calls.Add((query, passages.ToList(), GraphitiModelCall.Current, Asyncio.IsOnLoop));
         DuringCall?.Invoke();
-        CanceledDuringCall.Add(cancellationToken.IsCancellationRequested);
+        CanceledDuringCall.TrySetResult(cancellationToken.IsCancellationRequested);
         return Task.FromResult(result);
     }
 }
