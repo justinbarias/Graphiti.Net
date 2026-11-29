@@ -16,6 +16,8 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
     private const int SectionsPerFact = 3;
     private const int SectionCount = 6;
     private const int FactSections = 4;
+    private const int SectionMaximum = 12;
+    private const int RefLength = 8;
     private const int SectionTextLimit = 2000;
 
     private readonly Dictionary<string, ProvisionRef> _sections = Commands.ReadSections(settings)
@@ -27,7 +29,7 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
     /// <param name="query">What to look for, in plain words.</param>
     /// <param name="cancellationToken">The token that cancels the call.</param>
     /// <returns>A JSON text with the facts.</returns>
-    [Description("Search the knowledge graph of the Online Safety Act 2021 (Cth) and of the Digital Duty of Care Bill 2026, which amends the Act. Returns facts, each with its validity dates (a fact with invalid_at is no longer law from that date) and the section id and chain of each source. The result also has the text of the sections that state these facts, and of sections whose own text matches the query.")]
+    [Description("Search the knowledge graph of the Online Safety Act 2021 (Cth) and of the Digital Duty of Care Bill 2026, which amends the Act. Returns facts, each with its validity dates (a fact with invalid_at is no longer law from that date) and the section id and chain of each source. The result also has the text of the sections that state these facts, and of sections whose own text matches the query. Each section text has a ref, and each source with the same ref has its text in the result. Cite a section with its ref.")]
     public async Task<string> SearchLegislationAsync(
         [Description("What to look for, in plain words. For example: 'powers of the eSafety Commissioner to issue a removal notice'.")] string query,
         CancellationToken cancellationToken = default)
@@ -40,24 +42,35 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
         var edges = found.Edges;
         var entities = await ReadEntitiesAsync(edges, cancellationToken);
 
+        // The first sources state the fact. A repeal adds its episode at the end of the list, so the last source stays in the
+        // result: it is the reason for the end date.
+        var shown = edges.ToDictionary(
+            e => e.Uuid,
+            e => e.Episodes.Count <= SectionsPerFact ? e.Episodes : [.. e.Episodes.Take(SectionsPerFact - 1), e.Episodes[^1]],
+            StringComparer.Ordinal);
+        var episodeOrder = edges.SelectMany(e => shown[e.Uuid]).Distinct(StringComparer.Ordinal).ToList();
+
+        // The sections: the first episodes of the facts, then the episodes that the search found by their text (6 sections
+        // with these two kinds). Then each other episode of the facts, so that the page can show the text of each section
+        // that the answer cites. No section appears two times. At most 12.
+        var order = episodeOrder.Take(FactSections)
+            .Concat(found.Episodes.Select(e => e.Uuid))
+            .Distinct(StringComparer.Ordinal)
+            .Take(SectionCount)
+            .Concat(episodeOrder)
+            .Distinct(StringComparer.Ordinal)
+            .Take(SectionMaximum)
+            .ToList();
+        var texts = await ReadSectionsAsync(order, cancellationToken);
+        var sections = texts.Values.ToList();
+
         var facts = new List<object>();
-        var episodeOrder = new List<string>();
         foreach (var edge in edges)
         {
             var sources = new List<object>();
-            // The first sources state the fact. A repeal adds its episode at the end of the list, so the last source stays
-            // in the result: it is the reason for the end date.
-            var shown = edge.Episodes.Count <= SectionsPerFact
-                ? edge.Episodes
-                : [.. edge.Episodes.Take(SectionsPerFact - 1), edge.Episodes[^1]];
-            foreach (var uuid in shown)
+            foreach (var uuid in shown[edge.Uuid])
             {
-                if (!episodeOrder.Contains(uuid))
-                {
-                    episodeOrder.Add(uuid);
-                }
-
-                sources.Add(await DescribeAsync(uuid, cancellationToken));
+                sources.Add(await DescribeAsync(uuid, texts.ContainsKey(uuid), cancellationToken));
             }
 
             // The graph of the page needs the two entities of each fact and the name of the relation.
@@ -75,15 +88,6 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
             });
         }
 
-        // The sections: the first episodes of the facts, then the episodes that the search found by their text, then the
-        // other episodes of the facts. No section appears two times. At most 6.
-        var order = episodeOrder.Take(FactSections)
-            .Concat(found.Episodes.Select(e => e.Uuid))
-            .Concat(episodeOrder.Skip(FactSections))
-            .Distinct(StringComparer.Ordinal)
-            .Take(SectionCount)
-            .ToList();
-        var sections = await ReadSectionsAsync(order, cancellationToken);
         return JsonSerializer.Serialize(new { query, count = facts.Count, facts, sections });
     }
 
@@ -101,10 +105,18 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
             ? new { uuid, name = node.Name, labels = node.Labels.Where(l => l != "Entity").ToList() }
             : new { uuid, name = "unknown", labels = new List<string>() };
 
-    // The graph stores the content of each episode, so the text of a section is read from the graph.
-    private async Task<List<object>> ReadSectionsAsync(List<string> uuids, CancellationToken cancellationToken)
+    // The reference id of a section. One section can be several episodes (section 5 of the Act is five), so the section id
+    // is not unique, and the reference comes from the uuid of the episode: its first eight hexadecimal digits. They are
+    // random or a hash, so two episodes of this graph do not share them. The uuid is stored in the graph, so the reference
+    // is the same in each search and after a restart. Eight characters are short enough for the model to copy. The page
+    // reads the same form (web/app/citations.ts).
+    private static string Ref(string episodeUuid) => episodeUuid.Replace("-", string.Empty, StringComparison.Ordinal)[..RefLength].ToLowerInvariant();
+
+    // The graph stores the content of each episode, so the text of a section is read from the graph. The order of the
+    // result is the order of the uuids.
+    private async Task<OrderedDictionary<string, object>> ReadSectionsAsync(List<string> uuids, CancellationToken cancellationToken)
     {
-        var sections = new List<object>();
+        var sections = new OrderedDictionary<string, object>(StringComparer.Ordinal);
         if (uuids.Count == 0)
         {
             return sections;
@@ -121,7 +133,7 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
             var (sectionId, chain) = _sections.TryGetValue(uuid, out var reference)
                 ? (reference.SectionId, reference.Chain)
                 : (episode.Name, episode.SourceDescription);
-            sections.Add(new { section_id = sectionId, chain, text = Cut(episode.Content) });
+            sections.Add(uuid, new { @ref = Ref(uuid), section_id = sectionId, chain, text = Cut(episode.Content) });
         }
 
         return sections;
@@ -138,18 +150,20 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
         return text[..(end > 0 ? end : SectionTextLimit)] + " [text cut]";
     }
 
-    private async Task<object> DescribeAsync(string episodeUuid, CancellationToken cancellationToken)
+    // A source has a reference only if the text of its section is in the result. The answer cites no other source.
+    private async Task<object> DescribeAsync(string episodeUuid, bool hasText, CancellationToken cancellationToken)
     {
-        if (_sections.TryGetValue(episodeUuid, out var reference))
+        var reference = hasText ? Ref(episodeUuid) : null;
+        if (_sections.TryGetValue(episodeUuid, out var provision))
         {
-            return new { section_id = reference.SectionId, chain = reference.Chain };
+            return new { @ref = reference, section_id = provision.SectionId, chain = provision.Chain };
         }
 
         // sections.json has no record of this episode. The graph holds the name and the chain of each episode.
         var episodes = await graphiti.Nodes.Episode.GetByUuidsAsync([episodeUuid], cancellationToken);
         return episodes.Count > 0
-            ? new { section_id = episodes[0].Name, chain = episodes[0].SourceDescription }
-            : new { section_id = "unknown", chain = "unknown" };
+            ? new { @ref = reference, section_id = episodes[0].Name, chain = episodes[0].SourceDescription }
+            : new { @ref = reference, section_id = "unknown", chain = "unknown" };
     }
 
     private static string? Date(DateTimeOffset? value) =>

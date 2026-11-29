@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { CopilotChat, useAgent, useConfigureSuggestions, useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
+import { AnswerMessage } from "./answer";
 import { Inspector } from "./inspector";
 import { StoreProvider, useStore } from "./store";
 import { ToolCallRow } from "./tool-call";
@@ -12,6 +13,9 @@ const questions = [
   "What is a social media service under the Act?",
   "What happens to the basic online safety expectations under the Digital Duty of Care Bill, and from which date?",
 ];
+
+// One object for each render, so that CopilotKit does not mount the messages again.
+const messageView = { assistantMessage: AnswerMessage };
 
 function Workspace() {
   useConfigureSuggestions({
@@ -54,7 +58,10 @@ function Workspace() {
           <p>An agent answers from a temporal graph of the Online Safety Act 2021 and the Digital Duty of Care Bill 2026. Each search of the graph shows as a row in the conversation.</p>
         </header>
         <div className="chat">
-          <CopilotChat labels={{ chatInputPlaceholder: "Ask about the Act or the Bill", welcomeMessageText: "Ask a question, or start with one of these." }} />
+          <CopilotChat
+            messageView={messageView}
+            labels={{ chatInputPlaceholder: "Ask about the Act or the Bill", welcomeMessageText: "Ask a question, or start with one of these." }}
+          />
         </div>
         <footer>
           Act: Federal Register of Legislation, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Bill: Parliament of

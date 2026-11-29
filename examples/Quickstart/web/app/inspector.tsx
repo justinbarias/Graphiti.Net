@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TemporalGraph, validity } from "./graph";
 import { lineOf, linesOf, parseResult, sourceParts, sourceText, statedIn, timeFraction, type Fact, type SearchResult } from "./result";
 import { eventsOf, useStore, type Focus, type ToolCall } from "./store";
@@ -377,8 +377,22 @@ function Facts({ result, lines, focus }: { result: SearchResult; lines: string[]
   );
 }
 
-function Sections({ result, lines, focus }: { result: SearchResult; lines: string[]; focus: Focus }) {
-  const { setHover, pinned } = useStore();
+function Sections({ callId, result, lines, focus }: { callId: string; result: SearchResult; lines: string[]; focus: Focus }) {
+  const { setHover, pinned, cited, backToAnswer } = useStore();
+  const here = cited?.callId === callId ? cited : null;
+  const list = useRef<HTMLDivElement>(null);
+
+  // A footnote of the answer opens its section, scrolls to it, and moves the focus there. The browser keeps the open
+  // state that the reader set, so the section opens here and not only through the attribute.
+  useEffect(() => {
+    const section = here ? list.current?.querySelector<HTMLDetailsElement>(`details[data-ref="${here.ref}"]`) : null;
+    if (section) {
+      section.open = true;
+      section.scrollIntoView({ block: "start" });
+      section.querySelector("summary")?.focus({ preventScroll: true });
+    }
+  }, [here]);
+
   // The sections of the pinned selection come first: the sections that state the pinned fact, or the pinned section.
   const pinnedFact = pinned?.kind === "fact" ? result.facts.find((f) => f.uuid === pinned.id) : undefined;
   const first = (sectionId: string) =>
@@ -390,14 +404,16 @@ function Sections({ result, lines, focus }: { result: SearchResult; lines: strin
   const focusFact = focus?.kind === "fact" ? result.facts.find((f) => f.uuid === focus.id) : undefined;
   const lit = (sectionId: string) => !focus || (focus.kind === "line" ? focus.id === sectionId : focusFact !== undefined && statedIn(focusFact, sectionId));
   return (
-    <div className="sections">
+    <div className="sections" ref={list}>
       {sections.map(({ section, i }) => {
         const stated = lines.includes(section.section_id);
         return (
           <details
-            // Section 5 of the Act is five episodes with the same section id, so the key also has the position.
-            key={`${section.section_id}#${i}`}
-            open={i < 2 || first(section.section_id)}
+            // Section 5 of the Act is five episodes with the same section id, so the key also has the reference.
+            key={`${section.ref}#${i}`}
+            data-ref={section.ref}
+            data-cited={here?.ref === section.ref}
+            open={i < 2 || first(section.section_id) || here?.ref === section.ref}
             style={lineStyle(lines, section.section_id)}
             data-dim={!lit(section.section_id)}
             onMouseEnter={() => stated && setHover({ kind: "line", id: section.section_id })}
@@ -410,8 +426,14 @@ function Sections({ result, lines, focus }: { result: SearchResult; lines: strin
               </strong>
               <span>{section.chain}</span>
               {!stated && <em>found by its text</em>}
+              {here?.ref === section.ref && <b className="cited-as">Footnote {here.number}</b>}
             </summary>
             <p>{section.text}</p>
+            {here?.ref === section.ref && (
+              <button type="button" className="back" onClick={backToAnswer}>
+                Back to the answer
+              </button>
+            )}
           </details>
         );
       })}
@@ -451,7 +473,7 @@ function Result({ call, result }: { call: ToolCall; result: SearchResult }) {
       {result.sections.length > 0 && (
         <>
           <h3>Section texts</h3>
-          <Sections result={result} lines={lines} focus={focus} />
+          <Sections callId={call.id} result={result} lines={lines} focus={focus} />
         </>
       )}
       <details className="raw">
