@@ -1,7 +1,7 @@
 # 0008 SQL Server driver spike
 
 A feasibility spike for milestone M6. On 2026-11-30 the maintainer chose SQL Server as the first relational target, before PostgreSQL.
-The spike starts after M1, which plan 0005 ends. [Plan 0006](0006-postgresql-driver-spike.md) for PostgreSQL waits for the gate of this plan.
+The plan placed the spike after M1, which plan 0005 ends. On 2026-11-30 the maintainer chose to start it before that. [Plan 0006](0006-postgresql-driver-spike.md) for PostgreSQL waits for the gate of this plan.
 [The Azure driver exploration](../../design-docs/azure-driver-exploration.md) holds the comparison of the databases and the facts about Azure SQL Database with their sources.
 
 ## Goal
@@ -62,7 +62,7 @@ Each of these stops for the maintainer before work continues.
 
 | # | Task | Owner, model, effort | Acceptance evidence |
 | --- | --- | --- | --- |
-| 1 | Write a Dockerfile in `spikes/sqlserver/` that starts from the SQL Server 2025 image and installs `mssql-server-fts`. With approval, build it and start it on this machine. This task comes first, because each later task needs the container. | Lead, Fable 5.2, medium | The container reaches a healthy state. `SELECT FULLTEXTSERVICEPROPERTY('IsFullTextInstalled')` returns 1. A `vector(1024)` column accepts a row. The report gives the image size, the start time, and each warning of the emulation. If the container does not run here, the task stops and the maintainer decides. |
+| 1 | Done 2026-11-30. Write a Dockerfile in `spikes/sqlserver/` that starts from the SQL Server 2025 image and installs `mssql-server-fts`. With approval, build it and start it on this machine. This task comes first, because each later task needs the container. | Lead, Fable 5.2, medium | The container reaches a healthy state. `SELECT FULLTEXTSERVICEPROPERTY('IsFullTextInstalled')` returns 1. A `vector(1024)` column accepts a row. The report gives the image size, the start time, and each warning of the emulation. If the container does not run here, the task stops and the maintainer decides. |
 | 2 | Write the schema for the four kinds: tables, indexes, the `vector` columns, and one full-text index for each table with the stop list off. Create the schema under `sp_getapplock`, and create only the objects that are missing. Bring the schema to the maintainer. | Lead, Opus 5.5, medium | The schema file. Each `CREATE` statement runs on the container. Two processes that create the schema at the same time both end with no error, and a second run changes nothing. The maintainer approved the schema. |
 | 3 | Write save, bulk save, the transaction forms, read by uuid, and read by group. A bulk save sends its rows as one JSON parameter, so that no statement nears the limit of 2,100 parameters. | Workhorse, Sonnet 5.5, medium | A test for each operation passes on the container. A failed statement inside a transaction leaves no row. A bulk save of 1,000 rows passes. |
 | 4 | Measure the full-text index delay. Write a row, then query for it in a loop, for 1 row and for a bulk save of 500 rows. Then write the wait step of the driver: after a write, wait until the table has no pending full-text change, with a time limit. | Workhorse, Opus 5.5, medium | The report gives the delay as a median and a maximum of 50 runs for each size. With the wait step, a search directly after a save finds the row in 50 of 50 runs. The report gives the time that the wait step adds to a save. |
@@ -117,4 +117,38 @@ The maintainer reads the report and decides one of four things: build the SQL Se
 
 ## Results
 
-None yet.
+### Task 1: the container (2026-11-30)
+
+The maintainer approved the image pull, the license terms, and the build on 2026-11-30, and chose to start the spike before M1 ends.
+The container runs on this machine with full-text search and the `vector` type. Each acceptance point passed.
+
+The machine is an arm64 Mac with Docker Desktop 29.9.3. Docker Desktop has the Rosetta emulation for x86-64 images on.
+
+| Point | Result |
+| --- | --- |
+| Base image | `mcr.microsoft.com/mssql/server:2025-latest`, pinned by digest in the Dockerfile. SQL Server 17.0.5065.9 (RTM-CU11) on Ubuntu 24.04. 1.71 GB. |
+| Test image | `graphitinet-sqlserver-fts:spike`, 4.29 GB. The build took 57 seconds. |
+| Start time | The container was healthy 13 seconds after `docker run`, with an empty data directory. |
+| `FULLTEXTSERVICEPROPERTY('IsFullTextInstalled')` | 1 |
+| `vector(1024)` | Two rows went in. `VECTOR_DISTANCE('cosine', ...)` of two equal vectors returned 0.0. |
+| Full-text query | `FREETEXTTABLE` for `fox jumping` found the row with "fox jumps". `CONTAINSTABLE` for `"fox" OR "databases"` found both rows. |
+| Emulation warnings | None in the 216 lines of the server log. `uname -m` in the container gives `x86_64`. |
+| Memory | 1.1 GiB after the start, in a Docker virtual machine with 7.7 GiB. |
+
+Other facts from the task:
+
+- The base image holds the server as plain files, not as a package. The package `mssql-server-fts` depends on the package `mssql-server`. The Dockerfile thus installs both, in the version of the server in the base image. That is why the test image is 2.6 GB larger than the base image.
+- A new database has the compatibility level 170.
+- The first full-text query after `CREATE FULLTEXT INDEX` found its row after 1.8 seconds, on a table with two rows. That is the first population of a new index. It is not the delay after a write, which task 4 measures.
+- The server log has one line `Error: 18456` (a failed login) at the start. It comes from a health check that ran before the server set the administrator password.
+- `docker build` gives one warning, `FromPlatformFlagConstDisallowed`. The constant platform is intended, because the image exists only for x86-64.
+- The Docker disk had 12.8 GB free before the task and 8.6 GB after it.
+
+Commands, from `spikes/sqlserver/`. The file `.env` is git-ignored. It holds `ACCEPT_EULA=Y`, `MSSQL_PID=Developer`, and `MSSQL_SA_PASSWORD`.
+
+```bash
+docker build --platform linux/amd64 -t graphitinet-sqlserver-fts:spike .
+docker run -d --platform linux/amd64 --name graphitinet-sqlserver-spike --env-file .env -p 127.0.0.1:1433:1433 graphitinet-sqlserver-fts:spike
+```
+
+The container has no volume, so its data ends with the container. The `sqlserver` service in `docker-compose.yml` is an ask-first item of task 2.
