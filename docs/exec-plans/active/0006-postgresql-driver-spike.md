@@ -1,6 +1,7 @@
 # 0006 PostgreSQL driver spike
 
 The feasibility spike of milestone M6. It starts after M1, which plan 0005 ends.
+On 2026-11-30 the maintainer chose SQL Server as the first relational target. This plan waits for the gate of [plan 0008](0008-sqlserver-driver-spike.md).
 [The Azure driver exploration](../../design-docs/azure-driver-exploration.md) holds the comparison, the driver sketch, and the decisions of the maintainer.
 
 ## Goal

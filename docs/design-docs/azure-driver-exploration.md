@@ -1,6 +1,7 @@
 # Azure driver exploration
 
 Status: exploration, 2026-11-28. No driver code exists. The maintainer made each decision in this document on 2026-11-28.
+On 2026-11-30 the maintainer changed the order of the targets: SQL Server comes first, and PostgreSQL comes after it (decision 11).
 
 ## Purpose
 
@@ -35,6 +36,7 @@ The target is Azure Database for PostgreSQL flexible server, with plain tables, 
 | 8 | How does the driver rank full-text results? | `ts_rank_cd`. The spike measures the difference from Neo4j, and the maintainer decides again with the numbers. |
 | 9 | Which files does this change write? | This document, the M6 text of the product specification, and the spike plan. |
 | 10 | What is the name of the package? | `Graphiti.Net.PostgreSql`. |
+| 11 | Which relational target comes first? | Decided on 2026-11-30: SQL Server 2025 and Azure SQL Database, with the built-in full-text search. This changes the order of decision 3 and does not remove PostgreSQL. [Plan 0008](../exec-plans/active/0008-sqlserver-driver-spike.md) is the spike. The tests run in a container image that this repository builds, with full-text search. |
 
 Two answers apply only if Cosmos DB NoSQL becomes the target later.
 The partition key is `/group_id` with one container for all kinds. The client is `Microsoft.Azure.Cosmos` version 3.
