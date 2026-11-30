@@ -1,5 +1,7 @@
 namespace Quickstart;
 
+using Microsoft.Data.SqlClient;
+
 /// <summary>
 /// The settings of the example. They come from the environment variables, and from the file <c>.env</c> at the
 /// repository root if it exists. An environment variable wins over the file. The code never prints a key or a
@@ -10,6 +12,8 @@ internal sealed record Settings(
     string Neo4jUri,
     string Neo4jUser,
     string Neo4jPassword,
+    string GraphProvider,
+    string? SqlServerConnectionString,
     string ChatModel,
     string EmbeddingModel,
     string GroupId,
@@ -23,19 +27,31 @@ internal sealed record Settings(
     /// <summary>Gets the path of the sections file of this group: one file for each group id.</summary>
     public string SectionsFile => Path.Combine(DataDirectory, $"sections.{SafeGroupName(GroupId)}.json");
 
-    /// <summary>Shows only the settings that are not secret. The generated text of a record would show the key and the password.</summary>
+    /// <summary>The value of GRAPH_PROVIDER for Neo4j. It is the default.</summary>
+    public const string Neo4jProvider = "neo4j";
+
+    /// <summary>The value of GRAPH_PROVIDER for SQL Server.</summary>
+    public const string SqlServerProvider = "sqlserver";
+
+    /// <summary>
+    /// Shows only the settings that are not secret. The generated text of a record would show the key, the password,
+    /// and the connection string.
+    /// </summary>
     /// <param name="builder">The builder of the text.</param>
     /// <returns>True.</returns>
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
-        builder.Append($"Neo4jUri = {Neo4jUri}, ChatModel = {ChatModel}, EmbeddingModel = {EmbeddingModel}, GroupId = {GroupId}");
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"GraphProvider = {GraphProvider}, Neo4jUri = {Neo4jUri}, ChatModel = {ChatModel}, EmbeddingModel = {EmbeddingModel}, GroupId = {GroupId}");
         return true;
     }
 
     private static string SafeGroupName(string groupId) =>
         new([.. groupId.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_')]);
 
-    /// <summary>Loads the settings. It throws one clear sentence if the OpenAI key is missing.</summary>
+    /// <summary>
+    /// Loads the settings. It throws one clear sentence if the OpenAI key is missing, or if the settings of the graph
+    /// provider are wrong.
+    /// </summary>
     /// <returns>The settings.</returns>
     public static Settings Load()
     {
@@ -50,11 +66,22 @@ internal sealed record Settings(
                 "The variable OPENAI_API_KEY is not set. Set it in the environment or in the file .env at the repository root.");
         }
 
+        var provider = Get("GRAPH_PROVIDER", Neo4jProvider).Trim();
+        var useSqlServer = string.Equals(provider, SqlServerProvider, StringComparison.OrdinalIgnoreCase);
+        if (!useSqlServer && !string.Equals(provider, Neo4jProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new QuickstartException("The variable GRAPH_PROVIDER must be neo4j or sqlserver.");
+        }
+
         return new Settings(
             key,
             Get("NEO4J_URI", "bolt://localhost:7687"),
             Get("NEO4J_USER", "neo4j"),
             Get("NEO4J_PASSWORD", "password"),
+            useSqlServer ? SqlServerProvider : Neo4jProvider,
+            useSqlServer
+                ? SqlServerConnection(Get("GRAPHITI_SQLSERVER_CONNECTION", string.Empty), Get("MSSQL_SA_PASSWORD", string.Empty))
+                : null,
             Get("QUICKSTART_CHAT_MODEL", "gpt-6-luna"),
             Get("QUICKSTART_EMBEDDING_MODEL", "text-embedding-3-small"),
             Get("QUICKSTART_GROUP_ID", "online-safety-act-2021"),
@@ -69,6 +96,37 @@ internal sealed record Settings(
         ParseDate(BillAssentVariable, Read(ReadEnvFile(Path.Combine(FindRepositoryRoot(), ".env")), BillAssentVariable, BillAssentPlaceholder));
 
     private const string BillAssentVariable = "QUICKSTART_BILL_ASSENT_DATE";
+
+    /// <summary>
+    /// The connection string for the SQL Server driver. If the text has no password and does not use the Windows
+    /// account, it gets the password of MSSQL_SA_PASSWORD. No message of this method holds a part of the text.
+    /// </summary>
+    private static string SqlServerConnection(string text, string password)
+    {
+        if (text.Length == 0)
+        {
+            throw new QuickstartException(
+                "The variable GRAPHITI_SQLSERVER_CONNECTION is not set. GRAPH_PROVIDER=sqlserver needs a connection string in it.");
+        }
+
+        SqlConnectionStringBuilder builder;
+        try
+        {
+            builder = new SqlConnectionStringBuilder(text);
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException)
+        {
+            throw new QuickstartException(
+                "The variable GRAPHITI_SQLSERVER_CONNECTION is not a connection string of Microsoft.Data.SqlClient.");
+        }
+
+        if (builder.Password.Length == 0 && !builder.IntegratedSecurity && password.Length > 0)
+        {
+            builder.Password = password;
+        }
+
+        return builder.ConnectionString;
+    }
 
     private static string Read(Dictionary<string, string> file, string name, string fallback) =>
         Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value

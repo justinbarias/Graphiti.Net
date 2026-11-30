@@ -19,13 +19,13 @@ This example shows Graphiti.Net in use. You put two pieces of Australian legisla
 
 The graph uses an ontology of the domain that the Act regulates: authorities, parties, services, material, instruments, duties, and enforcement measures. It does not copy the structure of the document. The section "The ontology" explains this.
 
-The example uses only the public members of the two product packages `Graphiti.Net` and `Graphiti.Net.Neo4j`. The other libraries (Agent Framework, AG-UI, CopilotKit, OpenAI) are dependencies of this example only.
+The example uses only the public members of the two product packages `Graphiti.Net` and `Graphiti.Net.Neo4j`. Neo4j is the default graph database. The example can also use SQL Server through the public members of the driver `Graphiti.Net.SqlServer`: see "Run on SQL Server". The other libraries (Agent Framework, AG-UI, CopilotKit, OpenAI) are dependencies of this example only.
 
 ## What you need
 
 - The .NET 10 SDK. Run `scripts/setup-env.sh` from the repository root to install the pinned SDK.
 - Node.js 20.9 or later (the minimum of Next.js 16.4.6).
-- Neo4j. Run `docker compose up -d --wait neo4j` from the repository root.
+- Neo4j. Run `docker compose up -d --wait neo4j` from the repository root. If you use SQL Server, you do not need Neo4j: see "Run on SQL Server".
 - An OpenAI API key. Put one line in the file `.env` at the repository root. The file is git-ignored.
 
 ```text
@@ -41,6 +41,7 @@ Each setting is an environment variable. The server also reads the file `.env` a
 | Variable | Default |
 | --- | --- |
 | `OPENAI_API_KEY` | none. The server stops with one clear sentence if it is missing. |
+| `GRAPH_PROVIDER` | `neo4j`. The other value is `sqlserver`: see "Run on SQL Server". |
 | `NEO4J_URI` | `bolt://localhost:7687` |
 | `NEO4J_USER` | `neo4j` |
 | `NEO4J_PASSWORD` | the password of `docker-compose.yml` |
@@ -49,7 +50,7 @@ Each setting is an environment variable. The server also reads the file `.env` a
 | `QUICKSTART_GROUP_ID` | `online-safety-act-2021` |
 | `QUICKSTART_BILL_ASSENT_DATE` | `2026-11-25`. This is a placeholder: see "Step 3". |
 
-The example touches only the data of its group id: the nodes of that group in Neo4j, and the file `data/sections.<group id>.json`. It never clears the database.
+The example touches only the data of its group id: the nodes of that group in the graph database, and the file `data/sections.<group id>.json`. It never clears the database.
 
 ## Step 1: download the Act
 
@@ -144,6 +145,47 @@ The page has two areas. The left area is the conversation. Each call of the tool
 To use other ports, set `QUICKSTART_URL` for the server (for example `http://localhost:8001`), set `MS_AGENT_URL` for the page (for example `http://localhost:8001/`), and start the page with `npx next dev --hostname 127.0.0.1 --port 3001`.
 
 An example. The question: "What are the conditions for a service to be a social media service?" The answer, shortened: the service must be an electronic service whose sole or primary purpose is online social interaction between two or more end-users, it must let end-users link to or interact with other end-users, and it must let them post material. Advertising and its revenue are disregarded when the purpose is judged. Each statement has a footnote to section 13 of the Act.
+
+## Run on SQL Server
+
+The example can keep the graph in SQL Server 2025 and not in Neo4j. The driver is the project `src/Graphiti.Net.SqlServer`. It is a spike of plan 0008 and not a package. The two databases do not share data, so you ingest the Act again for SQL Server.
+
+1. Build the container image and start the container. The image is SQL Server 2025 with full-text search, from `spikes/sqlserver/Dockerfile`. Microsoft supports the image only on x86-64 hosts, and on an arm64 host it runs under emulation. Before you start the container, make the file `spikes/sqlserver/.env` with the three lines `ACCEPT_EULA=Y`, `MSSQL_PID=Developer`, and `MSSQL_SA_PASSWORD=<a password that you select>`. The file is git-ignored.
+
+    ```bash
+    cd spikes/sqlserver
+    docker build --platform linux/amd64 -t graphitinet-sqlserver-fts:spike .
+    docker run -d --platform linux/amd64 --name graphitinet-sqlserver-spike --env-file .env -p 127.0.0.1:1433:1433 graphitinet-sqlserver-fts:spike
+    cd ../..
+    ```
+
+2. Create the database one time. The command reads the password inside the container, so the password is not in your shell history.
+
+    ```bash
+    docker exec graphitinet-sqlserver-spike sh -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -Q "CREATE DATABASE graphiti_quickstart"'
+    ```
+
+3. Set the three variables in the terminal of the server. You can also put them in the file `.env` at the repository root.
+
+    ```bash
+    set -a; . spikes/sqlserver/.env; set +a
+    export GRAPH_PROVIDER=sqlserver
+    export GRAPHITI_SQLSERVER_CONNECTION='Server=localhost,1433;Database=graphiti_quickstart;User Id=sa;TrustServerCertificate=True;Encrypt=True'
+    ```
+
+4. In the same terminal, run the commands of "Step 2", "Step 3", and "Step 4". The commands `ingest` and `serve` create the tables and the indexes in the schema `graphiti` of the database. The page needs no change.
+
+| Variable | Use |
+| --- | --- |
+| `GRAPH_PROVIDER` | `sqlserver` selects the SQL Server driver. `neo4j` is the default. |
+| `GRAPHITI_SQLSERVER_CONNECTION` | The connection string of `Microsoft.Data.SqlClient`. It names the database. The server stops with one clear sentence if it is missing. |
+| `MSSQL_SA_PASSWORD` | The password. The server adds it to the connection string if the connection string has no password. |
+
+The server never prints the connection string or the password.
+
+SQL Server adds a change to a full-text index after the write, not in the write. So a full-text search waits until the index holds each write. The wait is about 3 seconds after a write, and it was up to 8 seconds on a busy server. If the index does not hold each write after 30 seconds, the search fails with a `TimeoutException`. A search with no write before it does not wait.
+
+The vector columns have the size of the setting `EMBEDDING_DIM` of Graphiti (1024 by default) from the first start. Keep that setting the same for one database.
 
 ## The ontology
 
