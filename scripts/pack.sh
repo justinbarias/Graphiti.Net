@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pack the two packages and check them.
+# Pack the three packages and check them.
 #
 #   scripts/pack.sh           pack to artifacts/packages, then run scripts/check_packages.py
 #   scripts/pack.sh --test    build Release, run the tests and the judge on it, and pack those same files.
@@ -52,6 +52,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 dotnet pack src/Graphiti.Net/Graphiti.Net.csproj -c Release --no-build -o "$OUT" --nologo -v quiet
 dotnet pack src/Graphiti.Net.Neo4j/Graphiti.Net.Neo4j.csproj -c Release --no-build -o "$OUT" --nologo -v quiet
+dotnet pack src/Graphiti.Net.SqlServer/Graphiti.Net.SqlServer.csproj -c Release --no-build -o "$OUT" --nologo -v quiet
 
 step "check the packages"
 python3 scripts/check_packages.py "$OUT"
@@ -67,6 +68,14 @@ for package in sorted(Path(sys.argv[1]).glob("*.nupkg")):
         for name in z.namelist():
             if name.endswith(".dll"):
                 dll = name.rsplit("/", 1)[1]
+                if dll == "Graphiti.Net.SqlServer.dll":
+                    # The gate has no SQL Server, so no test of the solution runs this file (debt T37). The check
+                    # is that the package holds the file of this build, which the validation host also holds.
+                    host = Path("tests/Graphiti.Net.SqlServer.Validation/bin/Release/net10.0", dll)
+                    ok = host.read_bytes() == z.read(name)
+                    bad += not ok
+                    print(f"{'ok  ' if ok else 'FAIL'} {package.name}: {dll} is the file of this build. No test of the gate ran it.")
+                    continue
                 tested = [Path("tests", p, "bin/Release/net10.0", dll) for p in ("Graphiti.Net.E2E.Tests", "Graphiti.Net.JudgeHost", "Port.Evaluation")]
                 ok = all(t.read_bytes() == z.read(name) for t in tested)
                 bad += not ok
@@ -81,7 +90,7 @@ if [ "$SMOKE" = 1 ]; then
   trap 'rm -rf "$WORK"' EXIT
   export NUGET_PACKAGES="$WORK/nuget-packages"
 
-  # The local feed holds the two packages. Graphiti.Net* comes from the local feed only.
+  # The local feed holds the three packages. Graphiti.Net* comes from the local feed only.
   cat > "$WORK/nuget.config" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
@@ -102,8 +111,8 @@ XML
   mkdir -p "$APP"
   tar -C examples/Quickstart/Quickstart.Server --exclude=./bin --exclude=./obj -cf - . | tar -C "$APP" -xf -
   cp Directory.Build.props "$WORK/Directory.Build.props"
-  # The central package versions of the repository, plus the two packages.
-  sed "s|</ItemGroup>|    <PackageVersion Include=\"Graphiti.Net\" Version=\"$VERSION\" />\n    <PackageVersion Include=\"Graphiti.Net.Neo4j\" Version=\"$VERSION\" />\n  </ItemGroup>|" Directory.Packages.props > "$WORK/Directory.Packages.props"
+  # The central package versions of the repository, plus the three packages.
+  sed "s|</ItemGroup>|    <PackageVersion Include=\"Graphiti.Net\" Version=\"$VERSION\" />\n    <PackageVersion Include=\"Graphiti.Net.Neo4j\" Version=\"$VERSION\" />\n    <PackageVersion Include=\"Graphiti.Net.SqlServer\" Version=\"$VERSION\" />\n  </ItemGroup>|" Directory.Packages.props > "$WORK/Directory.Packages.props"
   python3 - "$APP/Quickstart.Server.csproj" <<'PY'
 import re, sys
 p = sys.argv[1]
@@ -112,6 +121,7 @@ s = re.sub(r'\s*<!--[^>]*?(?:PyCompat|carries this assembly)[^>]*?-->', '', s, f
 s = re.sub(r'\s*<ProjectReference Include="[^"]*PyCompat[^"]*" />', '', s)
 s = re.sub(r'<ProjectReference Include="[^"]*Graphiti\.Net\.csproj" />', '<PackageReference Include="Graphiti.Net" />', s)
 s = re.sub(r'<ProjectReference Include="[^"]*Graphiti\.Net\.Neo4j\.csproj" />', '<PackageReference Include="Graphiti.Net.Neo4j" />', s)
+s = re.sub(r'<ProjectReference Include="[^"]*Graphiti\.Net\.SqlServer\.csproj" />', '<PackageReference Include="Graphiti.Net.SqlServer" />', s)
 assert "ProjectReference" not in s, s
 open(p, "w", encoding="utf-8").write(s)
 PY
@@ -124,6 +134,7 @@ sources = {
     "Graphiti.Net.dll": "Graphiti.Net",
     "Graphiti.Net.PyCompat.dll": "Graphiti.Net",
     "Graphiti.Net.Neo4j.dll": "Graphiti.Net.Neo4j",
+    "Graphiti.Net.SqlServer.dll": "Graphiti.Net.SqlServer",
 }
 bad = 0
 for dll, package in sources.items():
@@ -146,7 +157,7 @@ PY
   # The samples sit in their own folder with an empty Directory.Build.props, so no setting of the repository reaches them.
   mkdir -p "$WORK/samples"
   echo '<Project />' > "$WORK/samples/Directory.Build.props"
-  for pair in "src/Graphiti.Net/README.md:Core" "src/Graphiti.Net.Neo4j/README.md:Neo4j"; do
+  for pair in "src/Graphiti.Net/README.md:Core" "src/Graphiti.Net.Neo4j/README.md:Neo4j" "src/Graphiti.Net.SqlServer/README.md:SqlServer"; do
     readme="${pair%%:*}"; label="${pair##*:}"
     dir="$WORK/samples/Sample$label"
     mkdir -p "$dir"
@@ -169,7 +180,7 @@ PY
     <NoWarn>\$(NoWarn);CS8321</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Graphiti.Net$([ "$label" = Neo4j ] && echo .Neo4j)" Version="$VERSION" />
+    <PackageReference Include="Graphiti.Net$([ "$label" = Core ] || echo ".$label")" Version="$VERSION" />
   </ItemGroup>
 </Project>
 XML

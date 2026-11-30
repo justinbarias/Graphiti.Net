@@ -22,6 +22,7 @@ REPO_URL = "https://github.com/justinbarias/Graphiti.Net"
 PACKAGES = {
     "Graphiti.Net": {"project": "src/Graphiti.Net/Graphiti.Net.csproj", "dir": "src/Graphiti.Net", "extra_dlls": ["Graphiti.Net.PyCompat"]},
     "Graphiti.Net.Neo4j": {"project": "src/Graphiti.Net.Neo4j/Graphiti.Net.Neo4j.csproj", "dir": "src/Graphiti.Net.Neo4j", "extra_dlls": []},
+    "Graphiti.Net.SqlServer": {"project": "src/Graphiti.Net.SqlServer/Graphiti.Net.SqlServer.csproj", "dir": "src/Graphiti.Net.SqlServer", "extra_dlls": []},
 }
 ROOT_FILES = ["NOTICE", "THIRD-PARTY-NOTICES.txt"]
 
@@ -108,7 +109,7 @@ def main() -> int:
     commit = head_commit()
     expected_names = sorted(f"{p}.{ver}.{ext}" for p in PACKAGES for ext in ("nupkg", "snupkg"))
     found = sorted(p.name for p in FOLDER.glob("*") if p.suffix in (".nupkg", ".snupkg"))
-    check("two nupkg and two snupkg with the version " + ver, found == expected_names, f"found {found}")
+    check(f"{len(PACKAGES)} nupkg and {len(PACKAGES)} snupkg with the version " + ver, found == expected_names, f"found {found}")
     if found != expected_names:
         return 1
 
@@ -134,7 +135,8 @@ def main() -> int:
         if pid == "Graphiti.Net":
             want_deps = {ref: central[ref] for ref in package_references(info["project"])}
         else:
-            want_deps = {"Graphiti.Net": f"[{ver}]", "Neo4j.Driver": central["Neo4j.Driver"]}
+            # A driver package needs the exact version of Graphiti.Net, and each package that its project names.
+            want_deps = {"Graphiti.Net": f"[{ver}]", **{ref: central[ref] for ref in package_references(info["project"])}}
         check(f"{pid}: nuspec dependencies", deps == want_deps, f"got {deps}, want {want_deps}")
         check(f"{pid}: no PyCompat dependency", not any("PyCompat" in d for d in deps))
 

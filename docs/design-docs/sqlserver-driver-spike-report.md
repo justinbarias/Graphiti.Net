@@ -1,6 +1,7 @@
 # SQL Server driver spike report
 
 Status: report of [plan 0008](../exec-plans/active/0008-sqlserver-driver-spike.md), 2026-11-30. The build decision of the maintainer is open.
+On 2026-11-30, after this report, the maintainer chose to release the driver as the early preview package `Graphiti.Net.SqlServer` in version `0.1.0-preview.2` (decision D58). The tasks of "Before a package" are thus open tasks of a package that exists.
 The plan holds each command and each measurement. This report gives the conclusions and the recommendation.
 
 ## Recommendation
@@ -21,7 +22,7 @@ The section "The argument against the recommendation" gives the other side. Five
 
 | Part | Content |
 | --- | --- |
-| `src/Graphiti.Net.SqlServer` | The driver: 12 C# files with 3,984 lines, and `Schema.sql` with 255 lines. Not packed. |
+| `src/Graphiti.Net.SqlServer` | The driver: 12 C# files with 3,984 lines, and `Schema.sql` with 255 lines. Not packed at the time of the report. |
 | `tests/Graphiti.Net.SqlServer.Tests` | 41 tests on the container. Not in the solution, because CI has no SQL Server. |
 | `tests/Graphiti.Net.SqlServer.Validation` | A host with the protocol of the judge host, for the flow cases |
 | `spikes/sqlserver/validate_flows.py` | The comparison of each flow case with the golden file of the judge. It changes no file of the judge. |
@@ -236,8 +237,8 @@ Most tests use only the driver contract. The schema test, the lock test, and the
 ## Open decisions for the maintainer
 
 1. The build decision of the gate.
-2. The row for `Microsoft.Data.SqlClient` 8.0.0 in `port/DECISIONS.md`. `REVIEW.md` asks for it.
-3. The package name, and whether the driver gets its own `GraphProvider` member. The spike needed no new member.
+2. The row for `Microsoft.Data.SqlClient` 8.0.0 in `port/DECISIONS.md`. Decided on 2026-11-30 (D58).
+3. Whether the driver gets its own `GraphProvider` member. The spike needed no new member. The package name is decided: `Graphiti.Net.SqlServer` (D58).
 4. The schema: ten tables, four full-text indexes, the neutral language, and the reduced set of indexes. A sequence column for the Neo4j row order and a column for the kind of a community edge target are changes of it.
 5. The three limits that the reviews found: one uuid for two edges, one uuid for nodes of two kinds, and the spaces at the end of a text.
 6. The three places where the driver does not copy Neo4j on purpose: a full-text search with two groups searches both (upstream defect U4), the saga read returns each field, and a delete works where Neo4j fails (upstream defect U1).

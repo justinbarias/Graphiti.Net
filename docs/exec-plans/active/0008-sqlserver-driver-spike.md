@@ -16,6 +16,7 @@ The spike ends with a report. The maintainer decides the build from the report.
 | 1 | Which relational database comes first? | SQL Server. The PostgreSQL spike comes after it. |
 | 2 | How does the driver rank full-text results? | With the built-in full-text search of SQL Server, not with a keyword index in tables. |
 | 3 | How do the tests run on the arm64 development machine? | In a container image that this repository builds, with the package `mssql-server-fts`. |
+| 5 | Is the driver a package before the build decision? | Yes, as an early preview: `Graphiti.Net.SqlServer` in version `0.1.0-preview.2` (decision D58). The maintainer chose it after the pull requests of the spike, with task 8 not run. The build decision of the gate is still open. |
 | 4 | How far does the work go before the report? | The maintainer told the lead to finish the driver, to compare it with the golden files of the judge, and to test it with the quickstart server and page. The slice thus became a full driver project. |
 
 ## Scope
@@ -23,12 +24,12 @@ The spike ends with a report. The maintainer decides the build from the report.
 The first scope was a slice of four kinds in `spikes/sqlserver/` with no change in `src/`. Decision 4 changed it on 2026-11-30:
 
 - The driver is the project `src/Graphiti.Net.SqlServer`. It covers each node kind and each edge kind, communities and sagas too, and each search.
-- The project is not packed. It is in the solution, so the gate builds, formats, and scans it.
+- The project was not packed in the spike. Decision 5 made it a preview package. It is in the solution, so the gate builds, formats, and scans it.
 - The driver changes no ported file of the core. It uses the two hook interfaces and the operations classes that the driver contract already has. Two project files of the core got an `InternalsVisibleTo` entry.
 - The spike changes no file in `port/judge/` or `.upstream/`.
 - `spikes/sqlserver/` holds the Dockerfile and the validation script.
 
-Out of scope: a NuGet package, a new `GraphProvider` member, a SQL Server service in CI, the vector index (DiskANN), which is in preview on SQL Server 2025, and Azure SQL Database (task 8).
+Out of scope: a NuGet package (changed by decision 5), a new `GraphProvider` member, a SQL Server service in CI, the vector index (DiskANN), which is in preview on SQL Server 2025, and Azure SQL Database (task 8).
 
 ## Known facts and open facts
 
@@ -354,7 +355,7 @@ The maintainer chose Codex (`gpt-6-astra`, high effort) for the one review of th
 | 9 | The UUID names of the validation script gave an object with the wrong uuid and the right content the golden name. | Fixed, and made stronger after the second review. A fixed UUID of a case gets its name from the input of the case and the golden file, with no use of the result (266 UUIDs). The script also has two checks on the raw result that use no names: a read by uuid returns only the uuids of the call, and a call returns only objects of its groups. Both found 0 wrong steps. A UUID that the run makes still gets its name by content, and the script text says so. |
 | 10 | The labels of the script hid differences: each list was sorted for the label "order", and each difference after a Neo4j-only error got one label. | Fixed. Only a list of objects is sorted. The text of `build_fulltext_query` no longer gets the label. The run with `--skip-neo4j-errors` tests the cause: each of the 35 steps is equal when the error steps do not run. The one other step with the label is a word-form difference, and it is equal with exact terms. |
 | 11 | The plan gave 7 steps for `build_fulltext_query`. The output has 6. | Fixed in the table above. |
-| 12 | `port/DECISIONS.md` has no row for `Microsoft.Data.SqlClient`, which `REVIEW.md` asks for. | Open. A change of `port/DECISIONS.md` needs the maintainer. |
+| 12 | `port/DECISIONS.md` has no row for `Microsoft.Data.SqlClient`, which `REVIEW.md` asks for. | Fixed on 2026-11-30. Decision D58 of the maintainer added the row. |
 
 ### The second adversarial review (2026-11-30)
 
@@ -396,8 +397,8 @@ The driver has the second rule now. The first state (a quiet index) still ends t
 
 The maintainer did not decide these points one by one. Each is an ask-first item of this repository, and the gate of this plan confirms or changes it.
 
-1. The client library is `Microsoft.Data.SqlClient` 8.0.0. `port/DECISIONS.md` has no row for it yet (review finding 12).
-2. The driver is in `src/`, in the solution, and not packed. It has two public types, `SqlServerOptions` and the class of `AddSqlServer`.
+1. The client library is `Microsoft.Data.SqlClient` 8.0.0. Decision D58 confirmed it.
+2. The driver is in `src/` and in the solution. It has two public types, `SqlServerOptions` and the class of `AddSqlServer`. Decision D58 made it the preview package `Graphiti.Net.SqlServer`.
 3. The project files of the core and of `PyCompat` each have an `InternalsVisibleTo` entry for the driver, its tests, and the validation host.
 4. The schema has the six tables and the fourth full-text index that task 2 did not have.
 5. The driver does not copy upstream defect U4. A full-text search with two groups searches both.
@@ -413,7 +414,7 @@ The maintainer did not decide these points one by one. Each is an ask-first item
 4. The row order of a read with no `ORDER BY`. Neo4j returns rows in the order of their creation. This driver returns them in key order. A sequence column gives the Neo4j order, and it is a schema change.
 5. Episode metadata. The driver does not store `episode_metadata`. The Neo4j read does not return it either.
 6. CI. The tests of the driver need a SQL Server service, and the `sqlserver` service in `docker-compose.yml` is still open. Until then the gate does not build the test project.
-7. The package name, and whether the driver gets its own `GraphProvider` member.
+7. Whether the driver gets its own `GraphProvider` member. The package name is `Graphiti.Net.SqlServer` (decision D58).
 8. Word forms. `FREETEXTTABLE` adds them, and 11 steps differ for this cause. The exact-term form removes them and ranks with another formula. The two forms have the same count of equal steps, so the default form is a decision of the maintainer.
 9. Task 8 is not started: Azure SQL Database. It needs a subscription and spend.
 10. One uuid for nodes of two kinds. A community edge does not store the kind of its target. If an edge points at an entity, a community with the same uuid comes later, and the entity is deleted, the edge stays and then points at the community. A column for the kind of the target removes the case, and it is a schema change. Generated uuids do not collide.

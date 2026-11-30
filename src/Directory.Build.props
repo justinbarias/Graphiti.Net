@@ -1,5 +1,5 @@
 <Project>
-  <!-- Pack metadata of the two packages. A project with IsPackable false (the PyCompat assembly) ignores it. -->
+  <!-- Pack metadata of the packages. A project with IsPackable false (the PyCompat assembly) ignores it. -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
