@@ -5,7 +5,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using OpenAI;
 
-/// <summary>Registers Graphiti with the OpenAI models and the Neo4j driver.</summary>
+/// <summary>Registers Graphiti with the OpenAI models and the graph driver of GRAPH_PROVIDER: Neo4j or SQL Server.</summary>
 internal static class GraphitiSetup
 {
     /// <summary>Builds the chat client of the example. The agent and Graphiti both use the same model.</summary>
@@ -22,7 +22,7 @@ internal static class GraphitiSetup
     public static void AddQuickstartGraphiti(this IServiceCollection services, Settings settings, int? ingestWindow = null)
     {
         var openAi = new OpenAIClient(settings.OpenAiApiKey);
-        services
+        var graphiti = services
             .AddGraphiti(options =>
             {
                 options.Llm.Model = settings.ChatModel;
@@ -34,12 +34,21 @@ internal static class GraphitiSetup
             })
             .UseChatClient(_ => CreateChatClient(settings))
             .UseEmbeddingGenerator(_ => (IEmbeddingGenerator<string, Embedding<float>>)
-                openAi.GetEmbeddingClient(settings.EmbeddingModel).AsIEmbeddingGenerator())
-            .AddNeo4j(options =>
+                openAi.GetEmbeddingClient(settings.EmbeddingModel).AsIEmbeddingGenerator());
+
+        if (settings.GraphProvider == Settings.SqlServerProvider)
+        {
+            // The driver takes the size of its vector columns from the embedding options of Graphiti (EMBEDDING_DIM).
+            graphiti.AddSqlServer(options => options.ConnectionString = settings.SqlServerConnectionString);
+        }
+        else
+        {
+            graphiti.AddNeo4j(options =>
             {
                 options.Uri = settings.Neo4jUri;
                 options.User = settings.Neo4jUser;
                 options.Password = settings.Neo4jPassword;
             });
+        }
     }
 }

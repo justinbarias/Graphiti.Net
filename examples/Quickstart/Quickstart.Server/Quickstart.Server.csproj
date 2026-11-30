@@ -5,6 +5,8 @@
     <RootNamespace>Quickstart</RootNamespace>
     <!-- The example is not a library, so it has no XML documentation file. -->
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Microsoft.Data.SqlClient does not run in the invariant globalization mode of Directory.Build.props. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
     <!-- These packages are dependencies of the example only. The two product packages do not reference them. -->
@@ -13,6 +15,8 @@
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
     <ProjectReference Include="../../../src/Graphiti.Net/Graphiti.Net.csproj" />
     <ProjectReference Include="../../../src/Graphiti.Net.Neo4j/Graphiti.Net.Neo4j.csproj" />
+    <!-- The driver for GRAPH_PROVIDER=sqlserver. It brings Microsoft.Data.SqlClient. -->
+    <ProjectReference Include="../../../src/Graphiti.Net.SqlServer/Graphiti.Net.SqlServer.csproj" />
     <!-- The package form of Graphiti.Net carries this assembly. A project reference does not pass it on. -->
     <ProjectReference Include="../../../src/Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" />
   </ItemGroup>
