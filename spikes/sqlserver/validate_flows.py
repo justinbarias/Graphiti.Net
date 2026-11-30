@@ -64,9 +64,6 @@ run.HOSTS["sqlserver"] = [
 # An error class of the Neo4j server. The SQL Server driver cannot raise it.
 NEO4J_ERRORS = {"ClientError", "CypherSyntaxError", "CypherTypeError", "DatabaseError"}
 
-# The error names of the golden flow files, without the errors of the Neo4j server. The main function fills it.
-GRAPHITI_ERRORS: set[str] = set()
-
 # The count of steps where each check with no golden file ran.
 CHECKS = {"groups": 0, "uuids": 0}
 
@@ -143,15 +140,55 @@ def without_save_path_attributes(value: object) -> object:
     return value
 
 
-# The content fields of each kind. An input object and a golden object are the same object when each of these fields
-# that the input gives has the same value in the golden object.
+# The kinds that get an anchor, each with the fields of which the input must give one or more. An input object and
+# a golden object are the same object when each content field that the input gives has the same value in the golden
+# object (see `same_content`).
 ANCHOR_FIELDS = {
-    "EntityNode": ("name", "group_id", "summary"),
-    "EpisodicNode": ("name", "group_id", "content", "source_description"),
-    "CommunityNode": ("name", "group_id", "summary"),
-    "SagaNode": ("name", "group_id"),
-    "EntityEdge": ("name", "fact", "group_id"),
+    "EntityNode": ("name",),
+    "EpisodicNode": ("name", "content"),
+    "CommunityNode": ("name",),
+    "SagaNode": ("name",),
+    "EntityEdge": ("name", "fact"),
 }
+
+# Fields of an input object that are no content: identities, times, and vectors. A UUID has a name in the golden
+# file, a time has a mask, and a vector is long.
+NOT_CONTENT = re.compile(r"^(uuid|.*_uuid|.*_uuids|.*_at|.*_time|.*_embedding|entity_edges|episodes)$")
+
+
+def plain(value: object) -> object:
+    """The value of a case input as a golden file has it: an enum member is its value there, with no wrapper."""
+    if isinstance(value, dict):
+        if set(value) == {"$enum", "value"}:
+            return plain(value["value"])
+        return {key: plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [plain(item) for item in value]
+    return value
+
+
+def same_content(data: dict, fields: dict) -> bool:
+    """True when each content field of the input object has the same value in the golden object.
+
+    A golden object of a step holds the custom attributes under `attributes`. A golden node or edge of the graph at
+    the end holds them among its other properties. An attribute with the value null is not stored, so it does not
+    count. A field that the golden object does not have does not count.
+    """
+    for key, value in data.items():
+        if NOT_CONTENT.match(key):
+            continue
+        value = plain(value)
+        if key == "attributes" and isinstance(value, dict):
+            stored = fields.get("attributes") if isinstance(fields.get("attributes"), dict) else fields
+            for name, item in value.items():
+                if item is not None and stored.get(name) != item:
+                    return False
+        elif key == "labels" and isinstance(value, list):
+            if isinstance(fields.get("labels"), list) and not set(value) <= set(fields["labels"]):
+                return False
+        elif key in fields and fields[key] != value:
+            return False
+    return True
 GRAPH_KINDS = {"Entity": "EntityNode", "Episodic": "EpisodicNode", "Community": "CommunityNode", "Saga": "SagaNode"}
 
 
@@ -159,11 +196,12 @@ def input_anchors(case: dict, golden: object) -> dict[str, str]:
     """The golden name of each fixed UUID of the case, from the input of the case and the golden file alone.
 
     A case of the direct layer saves objects with fixed UUIDs. The golden file has the same objects under UUID names.
-    A fixed UUID gets the name of the golden object that has the content of the input object, when exactly one golden
-    name has that content and no other fixed UUID gets the same name. The result of the driver has no part in this,
+    A fixed UUID gets the name of the golden object that has the content of the input object (each field that is
+    not an identity, a time, or a vector, and each custom attribute), when exactly one golden name has that content
+    and no other fixed UUID gets the same name. The result of the driver has no part in this,
     so a read that returns the wrong object, or the right object with the content of another one, shows as a
     difference. Two limits stay. An input object whose step fails in the golden file gives no anchor, because Neo4j
-    did not store it. Two input objects with the same content in each field give no anchor: such objects, and each
+    did not store it. Two input objects with the same content in each field and each attribute give no anchor: such objects, and each
     UUID that the run makes, get their names by content and place in `align_uuids`.
     """
     golden_steps = golden.get("steps", []) if isinstance(golden, dict) else []
@@ -216,10 +254,10 @@ def input_anchors(case: dict, golden: object) -> dict[str, str]:
     pairs: dict[str, set[str]] = {}
     for kind, data, uuid in wanted:
         given = [field for field in ANCHOR_FIELDS[kind] if field in data]
-        if "name" not in given and "fact" not in given and "content" not in given:
+        if not given:
             continue
         tokens = {token for other, fields, token in have
-                  if other == kind and all(fields.get(field) == data[field] for field in given)}
+                  if other == kind and all(field in fields for field in given) and same_content(data, fields)}
         # An object that the case saves two times with other content has one golden name for each form.
         pairs.setdefault(uuid, set()).update(tokens if tokens else set())
     anchors = {uuid: next(iter(tokens)) for uuid, tokens in pairs.items() if len(tokens) == 1}
@@ -485,10 +523,10 @@ def compare_case(golden: object, actual: object, case: dict | None = None, raw: 
         # A Neo4j-only error leaves the golden graph in another state, so a later difference of the case can follow
         # from it. The script does not prove the cause: a person reads these steps. A step that reads no stored
         # data (the text of a query) never gets this label.
-        # An error of the driver gets the label only if it is an error that Graphiti itself raises (its name is an
-        # error of some golden step, for example a node that is not found). Each other error keeps the label "error".
+        # A step where the driver ends with an error that the golden step does not have keeps the label "error",
+        # whatever the name of the error is: the name does not tell the cause. A person reads each such step.
         reads_data = not str(expected.get("call", "")).endswith("build_fulltext_query")
-        own_error = got.get("error") and got.get("error") != expected.get("error") and got.get("error") not in GRAPHITI_ERRORS
+        own_error = bool(got.get("error")) and got.get("error") != expected.get("error")
         if (reads_data and not own_error and entry["kind"] in ("error", "ret", "order")
                 and any(step["kind"] == "neo4j_error" for step in report["steps"])):
             entry["kind"] = "after_neo4j_error"
@@ -518,10 +556,6 @@ def main() -> int:
 
     cases = run.load_cases("flow", args.filter)
     golden = run.load_golden()
-    for document in golden.values():
-        for step in (document.get("steps", []) if isinstance(document, dict) else []):
-            if isinstance(step, dict) and isinstance(step.get("error"), str) and step["error"] not in NEO4J_ERRORS:
-                GRAPHITI_ERRORS.add(step["error"])
     rows = []
     anchored = 0
     fulltext_times: list[float] = []
