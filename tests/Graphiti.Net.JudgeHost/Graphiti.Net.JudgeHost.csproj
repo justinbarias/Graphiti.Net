@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Port.Evaluation" />
+    <InternalsVisibleTo Include="Graphiti.Net.SqlServer.Validation" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Graphiti.Net/Graphiti.Net.csproj" />

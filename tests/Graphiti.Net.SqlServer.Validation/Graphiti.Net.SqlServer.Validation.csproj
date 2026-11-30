@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RootNamespace>Graphiti.SqlServer.Validation</RootNamespace>
+    <!-- Microsoft.Data.SqlClient does not run in the invariant globalization mode, which the other projects use. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Graphiti.Net.JudgeHost/Graphiti.Net.JudgeHost.csproj" />
+    <ProjectReference Include="../../src/Graphiti.Net/Graphiti.Net.csproj" />
+    <ProjectReference Include="../../src/Graphiti.Net.SqlServer/Graphiti.Net.SqlServer.csproj" />
+    <ProjectReference Include="../../src/Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" />
+  </ItemGroup>
+</Project>
