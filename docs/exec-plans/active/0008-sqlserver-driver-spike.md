@@ -16,15 +16,19 @@ The spike ends with a report. The maintainer decides the build from the report.
 | 1 | Which relational database comes first? | SQL Server. The PostgreSQL spike comes after it. |
 | 2 | How does the driver rank full-text results? | With the built-in full-text search of SQL Server, not with a keyword index in tables. |
 | 3 | How do the tests run on the arm64 development machine? | In a container image that this repository builds, with the package `mssql-server-fts`. |
+| 4 | How far does the work go before the report? | The maintainer told the lead to finish the driver, to compare it with the golden files of the judge, and to test it with the quickstart server and page. The slice thus became a full driver project. |
 
 ## Scope
 
-- The slice covers four kinds: entity node, episodic node, entity edge, and episodic edge.
-- The slice covers save, bulk save in one transaction, read by uuid, read by group, and the three searches for nodes and edges.
-- Spike code lives in `spikes/sqlserver/`. It is not a product project and it is not packed.
-- The spike changes no file in `src/`, `port/judge/`, or `.upstream/`.
+The first scope was a slice of four kinds in `spikes/sqlserver/` with no change in `src/`. Decision 4 changed it on 2026-11-30:
 
-Out of scope: communities, sagas, the public registration call, the hook methods in the core, a NuGet package, and the vector index (DiskANN), which is in preview on SQL Server 2025.
+- The driver is the project `src/Graphiti.Net.SqlServer`. It covers each node kind and each edge kind, communities and sagas too, and each search.
+- The project is not packed. It is in the solution, so the gate builds, formats, and scans it.
+- The driver changes no ported file of the core. It uses the two hook interfaces and the operations classes that the driver contract already has. Two project files of the core got an `InternalsVisibleTo` entry.
+- The spike changes no file in `port/judge/` or `.upstream/`.
+- `spikes/sqlserver/` holds the Dockerfile and the validation script.
+
+Out of scope: a NuGet package, a new `GraphProvider` member, a SQL Server service in CI, the vector index (DiskANN), which is in preview on SQL Server 2025, and Azure SQL Database (task 8).
 
 ## Known facts and open facts
 
@@ -64,13 +68,13 @@ Each of these stops for the maintainer before work continues.
 | --- | --- | --- | --- |
 | 1 | Done 2026-11-30. Write a Dockerfile in `spikes/sqlserver/` that starts from the SQL Server 2025 image and installs `mssql-server-fts`. With approval, build it and start it on this machine. This task comes first, because each later task needs the container. | Lead, Fable 5.2, medium | The container reaches a healthy state. `SELECT FULLTEXTSERVICEPROPERTY('IsFullTextInstalled')` returns 1. A `vector(1024)` column accepts a row. The report gives the image size, the start time, and each warning of the emulation. If the container does not run here, the task stops and the maintainer decides. |
 | 2 | Done 2026-11-30. Write the schema for the four kinds: tables, indexes, the `vector` columns, and one full-text index for each table with the stop list off. Create the schema under `sp_getapplock`, and create only the objects that are missing. Bring the schema to the maintainer. | Lead, Opus 5.5, medium | The schema file. Each `CREATE` statement runs on the container. Two processes that create the schema at the same time both end with no error, and a second run changes nothing. The maintainer approved the schema. |
-| 3 | Write save, bulk save, the transaction forms, read by uuid, and read by group. A bulk save sends its rows as one JSON parameter, so that no statement nears the limit of 2,100 parameters. | Workhorse, Sonnet 5.5, medium | A test for each operation passes on the container. A failed statement inside a transaction leaves no row. A bulk save of 1,000 rows passes. |
-| 4 | Measure the full-text index delay. Write a row, then query for it in a loop, for 1 row and for a bulk save of 500 rows. Then write the wait step of the driver: after a write, wait until the table has no pending full-text change, with a time limit. | Workhorse, Opus 5.5, medium | The report gives the delay as a median and a maximum of 50 runs for each size. With the wait step, a search directly after a save finds the row in 50 of 50 runs. The report gives the time that the wait step adds to a save. |
-| 5 | Write the full-text search, the vector search, and the breadth-first search for nodes and for edges, with the `SearchFilters` builder. The full-text search uses `FREETEXTTABLE` and also has a `CONTAINSTABLE` form with the terms joined by `OR`. The breadth-first search is one recursive statement with a depth limit. Run one search with the default concurrency limit of the core. | Workhorse, Opus 5.5, medium | A test for each search passes. The vector score of a known pair equals the Neo4j value to 6 decimal places. The breadth-first search to depth 3 returns the same node set as Neo4j, in one round trip. The group filter is a `WHERE` clause, and a query for one group returns no row of another group. |
-| 6 | Run the same fixtures on Neo4j and on SQL Server. Report the differences. For each flow case of the judge with a full-text search, a script in `spikes/sqlserver/` compares the return value of the search step with the golden file. The script changes no file in `port/judge/`. | Workhorse, Sonnet 5.5, medium | A table with one row for each fixture query: set equality for reads, the overlap of the top 10 full-text results for `FREETEXTTABLE` and for `CONTAINSTABLE`, and the time of each query. The count of judge search steps with the same result list and with a different one. |
-| 7 | Write the list of hook methods that the core needs, the new `GraphProvider` member, the package name, and the `InternalsVisibleTo` entry, as a proposal. Write no code in `src/`. The first task of plan 0006 lists the Cypher call sites, and this task uses the same script. | Lead, Fable 5.2, medium | The proposal names each method with its signature and its upstream site. The maintainer accepted or changed it. |
-| 8 | With approval, run the suite of steps 3 to 5 on an Azure SQL database with a managed identity or a user token. | Workhorse, Sonnet 5.5, medium | The run output. The report states the service tier, the compatibility level, and the cost of the run. |
-| 9 | Write the spike report with a build recommendation. It has a section on PostgreSQL: for each SQL Server feature that the slice uses, the PostgreSQL equivalent and the part of the code that a shared SQL layer can hold. Run one adversarial review of the report and the spike code. | Lead, Fable 5.2, medium. Reviewer of the maintainer's choice. | The report answers each row of the risk table. No open `important` finding. The maintainer recorded the build decision. |
+| 3 | Done 2026-11-30 (see Results). Write save, bulk save, the transaction forms, read by uuid, and read by group. A bulk save sends its rows as one JSON parameter, so that no statement nears the limit of 2,100 parameters. | Workhorse, Sonnet 5.5, medium | A test for each operation passes on the container. A failed statement inside a transaction leaves no row. A bulk save of 1,000 rows passes. |
+| 4 | Done 2026-11-30 (see Results). Measure the full-text index delay. Write a row, then query for it in a loop, for 1 row and for a bulk save of 500 rows. Then write the wait step of the driver: after a write, wait until the table has no pending full-text change, with a time limit. | Workhorse, Opus 5.5, medium | The report gives the delay as a median and a maximum of 50 runs for each size. With the wait step, a search directly after a save finds the row in 50 of 50 runs. The report gives the time that the wait step adds to a save. |
+| 5 | Done 2026-11-30 (see Results). The breadth-first search is a loop over table variables in one round trip, not a recursive statement. The `CONTAINSTABLE` form is the property `FullTextExactTerms` of the store. Write the full-text search, the vector search, and the breadth-first search for nodes and for edges, with the `SearchFilters` builder. The full-text search uses `FREETEXTTABLE` and also has a `CONTAINSTABLE` form with the terms joined by `OR`. The breadth-first search is one recursive statement with a depth limit. Run one search with the default concurrency limit of the core. | Workhorse, Opus 5.5, medium | A test for each search passes. The vector score of a known pair equals the Neo4j value to 6 decimal places. The breadth-first search to depth 3 returns the same node set as Neo4j, in one round trip. The group filter is a `WHERE` clause, and a query for one group returns no row of another group. |
+| 6 | Done 2026-11-30 (see Results). The script runs each of the 34 flow cases, not only the cases with a full-text search, and it ran with each of the two search forms. It reports equal and different steps and the time of each step, not an overlap of the top 10. Run the same fixtures on Neo4j and on SQL Server. Report the differences. For each flow case of the judge with a full-text search, a script in `spikes/sqlserver/` compares the return value of the search step with the golden file. The script changes no file in `port/judge/`. | Workhorse, Sonnet 5.5, medium | A table with one row for each fixture query: set equality for reads, the overlap of the top 10 full-text results for `FREETEXTTABLE` and for `CONTAINSTABLE`, and the time of each query. The count of judge search steps with the same result list and with a different one. |
+| 7 | Done in part 2026-11-30 (see Results). The driver needed no new hook and no new `GraphProvider` member. The package name is open. Write the list of hook methods that the core needs, the new `GraphProvider` member, the package name, and the `InternalsVisibleTo` entry, as a proposal. Write no code in `src/`. The first task of plan 0006 lists the Cypher call sites, and this task uses the same script. | Lead, Fable 5.2, medium | The proposal names each method with its signature and its upstream site. The maintainer accepted or changed it. |
+| 8 | Not started. It needs an Azure subscription and spend, which the maintainer did not approve. With approval, run the suite of steps 3 to 5 on an Azure SQL database with a managed identity or a user token. | Workhorse, Sonnet 5.5, medium | The run output. The report states the service tier, the compatibility level, and the cost of the run. |
+| 9 | Done 2026-11-30, except for the build decision of the maintainer: [the report](../../design-docs/sqlserver-driver-spike-report.md). Write the spike report with a build recommendation. It has a section on PostgreSQL: for each SQL Server feature that the slice uses, the PostgreSQL equivalent and the part of the code that a shared SQL layer can hold. Run one adversarial review of the report and the spike code. | Lead, Fable 5.2, medium. Reviewer of the maintainer's choice. | The report answers each row of the risk table. No open `important` finding. The maintainer recorded the build decision. |
 
 ## Expected values
 
@@ -155,7 +159,7 @@ The container has no volume, so its data ends with the container. The `sqlserver
 
 ### Task 2: the schema (2026-11-30)
 
-The schema is the file `spikes/sqlserver/schema.sql`. It is one batch with no `GO`, so a client can send it as one command.
+The schema was the file `spikes/sqlserver/schema.sql`. Task 3 moved it to `src/Graphiti.Net.SqlServer/Schema.sql`. It is one batch with no `GO`, so a client can send it as one command.
 The caller gives one value, the embedding dimension. The maintainer approved the schema for the spike on 2026-11-30.
 
 | Object | Content |
@@ -206,3 +210,213 @@ Decisions of the maintainer on 2026-11-30, for the spike:
 4. The schema name `graphiti`, the table names, and the reduced set of indexes hold for the spike. The report of task 9 proposes the final set.
 
 The `sqlserver` service in `docker-compose.yml` is still open. The spike tests use the container of task 1 until the maintainer decides it.
+
+### Tasks 3 to 7: the driver (2026-11-30)
+
+Decision 4 of the maintainer changed the slice into a full driver. The driver is the project `src/Graphiti.Net.SqlServer`: 12 C# files with 3,984 lines, and `Schema.sql` with 255 lines.
+
+| Part | Content |
+| --- | --- |
+| `SqlServerDriver` | The `GraphDriver` class, its session, and its transaction. A write function gets one SQL Server transaction, which commits when the function returns. |
+| `SqlServerStore` | Each SQL statement of the driver. The other classes call it. |
+| `SqlServerGraphOperations`, `SqlServerSearchInterface` | The two hook interfaces that the core calls before it builds Cypher |
+| `SqlServerOperations` | The 11 operations classes that the namespaces call (`graphiti.nodes.entity.save` and the others) |
+| `CypherShim` | The answer to the 13 Cypher texts of core functions that have no hook: ten fixed texts, and three texts that hold a filter text (`CypherShim.Relevant.cs`). Each other Cypher text throws `NotSupportedException`. |
+| `AddSqlServer`, `SqlServerOptions` | The registration call for `AddGraphiti`, with the connection string, the embedding dimension, and the limit of the full-text wait |
+
+How the driver works:
+
+- The driver sends no Cypher and needed no change in a ported file. The core calls a hook first at most sites, and the shim covers the 13 sites with no hook. The driver reports the provider `Neo4j`, because the core reads the provider only where it builds Cypher. Thus the `GraphProvider` enumeration did not change.
+- A write is one `MERGE ... WITH (HOLDLOCK)` statement that reads its rows from one JSON parameter through `OPENJSON`. A bulk save of any size has one parameter.
+- The schema now has ten tables: the four of task 2, and `community_node`, `saga_node`, `community_edge`, `has_episode_edge`, `next_episode_edge`, and `schema_info`. The community name has a fourth full-text index.
+- A delete of a node removes its edges first, as `DETACH DELETE` does. An edge with a missing end node is left out with no error. An attribute with no value is not stored, as `SET n = $map` of Neo4j removes it.
+- The breadth-first search is a loop over two table variables in one round trip. It keeps the shortest depth of each node, so a cycle adds no row.
+- A statement outside a transaction runs again when the server ends it as a deadlock victim (error 1205), up to 4 times.
+- A host of the driver must set `InvariantGlobalization` to false. `Microsoft.Data.SqlClient` 8.0.0 throws in the invariant mode, and this repository sets that mode for each project.
+
+The full-text search:
+
+- Each indexed column has its own `FREETEXTTABLE` call, and the score of a row is the sum. Lucene sums the score of each field in the same way. One call for all columns gave a row with the word in the name and in the summary the same rank as a row with the word in the summary only.
+- The rank of SQL Server is 0 for a word that more than half of the rows hold. On a graph of a few rows, most ranks are thus equal. The length of the indexed text then decides, shortest first, and the uuid decides after that. BM25 prefers the shorter text in the same way. This rule raised the count of equal steps from 620 to 636 at that time.
+- A statement prefix waits until the index holds each change that was committed before the search. The wait ends when the table has no pending full-text change and no running population, or when a crawl that started after the search ended (see "The wait for the index under a constant writer"). It checks each 20 ms. After 30 seconds (`SqlServerOptions.FullTextWaitSeconds`) the search fails with `TimeoutException`, because a result that lacks a committed row is wrong with no sign. The statement gets the wait limit on top of the command time limit of the client. The value 0 turns the wait off.
+- The store has a second search form, `FullTextExactTerms`. It uses `CONTAINSTABLE` with each word of the query in quotation marks, joined by `OR`. It finds only the words of the query, as Lucene does. `FREETEXTTABLE` is the default. No public option selects the form: the validation host reads the variable `GRAPHITI_SQLSERVER_FULLTEXT=exact`.
+
+The tests are the project `tests/Graphiti.Net.SqlServer.Tests`: 41 tests on the container, 41 passed, 0 skipped, in 5 minutes 37 seconds. The numbers below come from that last run. The project is not in the solution, because CI has no SQL Server.
+
+| Measurement | Result |
+| --- | --- |
+| Full-text search directly after a single save | The new node was found in 50 of 50 runs. The search took 3,539 ms at the median, 1,551 ms at the least, and 3,620 ms at the most. That time is the wait for the index. In another run, while another process used the same server, the median was 2,120 ms, the least 995 ms, and the most 4,944 ms. |
+| Full-text search after a bulk save of 500 nodes | 5 of 5 sample searches found their node. The first search took 3,563 ms, and the next four took 2 to 4 ms each. |
+| Bulk save of 1,000 entity nodes and 1,000 entity edges with 1,024-number vectors, in one transaction | 15.6 seconds. The default time limit of a command is 30 seconds. |
+| Vector score | Cosine 0.5 gives 0.75, equal vectors give 1, and opposite vectors give 0. For three random pairs of 1,024 numbers, the score limit just below and just above the Neo4j score gave the row and no row. |
+| Transaction | A failed statement in a write function leaves no row. A write function with a limit of 1 second on a locked row ended with `TimeoutException` after 1,012 ms. |
+| Full-text search with a wait limit of 40 ms directly after a save | `TimeoutException` in 10 of 10 runs, and no result that lacks the row |
+| Full-text search with a command time limit of 1 second directly after a save | 3 of 3 found the row. The longest search took 3,562 ms. |
+| Full-text search of one group while another group saves with no pause | 12 of 12 found the row, in 3.9 to 7.1 seconds |
+| Time values | A time keeps 6 decimal places and its offset. `PyDateTime` of the core holds microseconds. |
+
+The wait is the cost of the built-in full-text search: from 1 to 5 seconds for the first search after a write, and about 3.5 seconds on a quiet server. An ingestion writes and then searches in each episode, so each episode pays this wait at least one time. The quickstart run below shows the effect.
+
+```bash
+(set -a; . spikes/sqlserver/.env; set +a; dotnet test --project tests/Graphiti.Net.SqlServer.Tests/Graphiti.Net.SqlServer.Tests.csproj)
+```
+
+### Task 6: the comparison with the golden files (2026-11-30)
+
+The script `spikes/sqlserver/validate_flows.py` runs each of the 34 flow cases of the judge on the SQL Server driver, through the host `tests/Graphiti.Net.SqlServer.Validation`. The host has the protocol of the judge host and uses its stored model replies. The script compares each step and the graph at the end with the golden file. It leaves out the Cypher texts, and it changes no file of the judge.
+
+```bash
+dotnet build tests/Graphiti.Net.SqlServer.Validation/Graphiti.Net.SqlServer.Validation.csproj
+(set -a; . spikes/sqlserver/.env; set +a; python3 -B spikes/sqlserver/validate_flows.py --verbose --out artifacts/sqlserver/flows.json)
+(set -a; . spikes/sqlserver/.env; set +a; python3 -B spikes/sqlserver/validate_flows.py --skip-neo4j-errors --out artifacts/sqlserver/flows-skip.json)
+(set -a; . spikes/sqlserver/.env; set +a; GRAPHITI_SQLSERVER_FULLTEXT=exact python3 -B spikes/sqlserver/validate_flows.py --out artifacts/sqlserver/flows-exact.json)
+```
+
+The script ran four times on 2026-11-30, on the final code: with each of the two search forms, and with and without the steps that fail on Neo4j.
+
+| Run | Options | Equal steps of 767 | Equal graphs of 34 |
+| --- | --- | --- | --- |
+| Default | None. `FREETEXTTABLE`. | 643 | 26 |
+| No Neo4j error steps | `--skip-neo4j-errors`: a step whose golden result is an error of the Neo4j server does not run | 676 | 32 |
+| Exact terms | `GRAPHITI_SQLSERVER_FULLTEXT=exact`: `CONTAINSTABLE` | 645 | 24 |
+| Exact terms and no Neo4j error steps | Both | 680 | 30 |
+
+The 124 different steps of the default run, by cause:
+
+| Cause | Steps | Evidence |
+| --- | --- | --- |
+| The golden step is an error of the Neo4j server. For example, a save with no embedding fails on Neo4j (`ClientError`), and a delete fails (`DatabaseError`, upstream defect U1). SQL Server does the work in 31 steps. In 1 step of `recorded.custom_types`, a stored model reply is not found. | 32 | The error name in the golden file |
+| A step after such an error reads a graph in another state. For example, the row that Neo4j did not delete is still there. | 35 | Each of the 35 steps is equal in the run with `--skip-neo4j-errors` |
+| Word forms. `FREETEXTTABLE` finds "shoe" for the query "shoes" and "runner" for "Runners". Lucene does not. | 11 | With exact terms, 5 of the steps are equal. The other 6 no longer have the object too many, and they still differ in the order. |
+| The same objects in another order, or another object inside a limit, in a full-text search | 10 | Read by hand. The rank of SQL Server is not the Lucene score. |
+| `recorded.search_recipes`: one prompt lists its candidates in another order at step 3, so the stored reply is not found, and 15 later steps differ | 16 | Read by hand. The cause is the rank. |
+| The text of `build_fulltext_query`. The Neo4j class returns a Lucene query with the group filter. This driver returns the plain text, because the group filter is a clause of the statement. | 6 | The call name |
+| `recorded.concurrent`: the names of an embedder batch in another order (3 steps), and one search result in another order | 4 | Read by hand |
+| A combining accent. The SQL Server word breaker drops the mark, so the query "Zoé" also finds "Zoe". | 3 | Read by hand |
+| The order of custom attributes. Neo4j returns the attributes of a node in its storage order. This driver returns them in the order of the save. A prompt lists them, so the stored reply is not found in `recorded.custom_types_strong`. | 3 | Read by hand |
+| Upstream defect U4. With two groups, the Lucene query of Neo4j returns matches of the last group only. This driver searches each group. | 2 | Read by hand |
+| Japanese text. The neutral word breaker keeps a Japanese sentence as one word, so the query finds nothing. Neo4j finds 2 facts. | 1 | Read by hand |
+| The saga read of the operations class. The Neo4j class reads only 4 fields of a saga. This driver returns each field. | 1 | Read by hand |
+
+Facts from the four runs:
+
+- The script checks two points on the raw result, with no golden file. A call returns only objects of its groups: the check ran in 328 steps. A read by uuid returns only the uuids of the call: the check ran in 47 steps. Both found 0 wrong steps in each run.
+- No step failed with `NotSupportedException` or with an error of SQL Server.
+- The run with `--skip-neo4j-errors` shows that the 35 steps differ only because the error step did its work. It does not show that the work of that step is right: the tests of the driver show that.
+- The exact-term form is not nearer to the golden files as a whole. It removes the word forms, and its other rank formula gives 1 new stored reply that is not found (`recorded.communities`). The two counts are inside the difference between two runs.
+- With the error steps not run, the graph at the end is equal in 32 of 34 cases. The other 2 cases stop at a stored reply that is not found (`recorded.search_recipes` and `recorded.custom_types_strong`).
+- The 9 hand-made cases and `recorded.messages`, `recorded.lifecycle`, and `recorded.communities` are equal in each step of the default run.
+- The counts move by one to four steps between two runs of one form. Two earlier default runs gave 641 and 643 equal steps. The steps are in `recorded.quickstart` and `recorded.concurrent`. For the search steps, the likely cause is the tie rule: the uuid decides a tie of score and text length, and a new uuid is random. This cause is not proven.
+- The 55 full-text search steps of the default run took 5 ms at the median. The longest took 6,552 ms, after a write.
+
+Two facts about the method:
+
+- The script starts a new host process for each case, as the judge does. A public search writes its limit into a shared recipe object (upstream defect U8). With one process for all cases, `recorded.messages` got a limit of 1 from the case before it and failed.
+- A UUID in a golden file has a name that the judge made from the Cypher texts too. A fixed UUID of a case gets its golden name from the input of the case and the golden file alone: the script finds the one golden object that has each content field of the input object. 266 UUIDs have such a name. The result of the driver has no part in it, so a read that returns the wrong object shows as a difference. A UUID that the run makes gets its name by the content of its object, then by the UUIDs that the object points at, then by its place. For such a UUID, and for a fixed UUID whose object is equal to another one in each content field, an object with the wrong uuid and the right content gets the golden name. The two checks on the raw result cover the reads by uuid and the groups, because they do not use the names.
+
+### The quickstart on SQL Server (2026-11-30)
+
+The quickstart in `examples/Quickstart` runs on SQL Server with `GRAPH_PROVIDER=sqlserver`. Neo4j is still the default. The README of the example has the steps.
+
+| Step | Result |
+| --- | --- |
+| `ingest --sections 6,13,30,88,91` with the real chat model and embedder | 5 episodes in 1 minute 20 seconds with a window of 3. The command returned 39 entities and 40 facts. The database holds 25 entity nodes, 40 facts, 5 episodes, and 39 mention edges. |
+| Model use of the ingestion | 73 calls, 165,450 input tokens, 21,695 output tokens |
+| The server on port 8010 and the page on port 3010 | Both started. The page loaded with no error in the browser pane. |
+| "What is a social media service under the Act?" | The agent called the search tool. The page drew 10 facts between 7 entities, the fact table, and the answer with a footnote to section 13. |
+| "What can the eSafety Commissioner do about cyberbullying material that targets a child?" | Two more searches. The last one gave 10 facts between 11 entities, and the answer has footnotes to sections 30 and 6. |
+| Logs | No error and no warning in the server log or the page log. Neither log holds the password or the key. |
+
+After the second review, the quickstart ran again on the final code. `ingest --sections 6,13,30,88,91,92,163 --resume` ingested the 2 new sections in 37 seconds, with 16 model calls, 49,451 input tokens, and 4,833 output tokens. The page answered "What powers does the Commissioner have under section 163?" with 2 searches, 10 facts between 11 entities, and a footnote to section 163. The logs have no error and no secret.
+
+The token use of the first two questions comes from a second run of those questions against the server, in one conversation. The `RUN_FINISHED` event of the server gives it. The first question used 6,260 input tokens and 143 output tokens with 1 search. The second question used 49,486 input tokens, of which 30,261 came from the cache, and 278 output tokens with 3 searches.
+
+Not tested in the quickstart: the whole Act (250 episodes), the Bill, `reset`, and `--resume`. The whole Act costs about 0.70 USD on Neo4j, and the maintainer did not approve that spend for the spike.
+
+### The gate (2026-11-30)
+
+`scripts/check.sh --test` passed four times with the driver project and the validation host in the solution: before the first review, after its fixes, before the second review, and on the final code after the fixes of the second review. Each run had 0 warnings, the format check, 0 scan findings in `src/`, 19,458 tests, and the judge with 1,999 of 1,999 cases. The gate does not run the 41 tests of the driver (debt T37).
+
+### The adversarial review (2026-11-30)
+
+The maintainer chose Codex (`gpt-6-astra`, high effort) for the one review of the driver diff. The brief asked it to refute the work. It reported 10 important findings and 2 small ones. It found no SQL injection, no wrong match of the Cypher shim, no secret in a log, and no defect in the deadlock retry, the vector limit, or the dates.
+
+| # | Finding | Result |
+| --- | --- | --- |
+| 1 | A clear of one group deleted a node of another kind and group with the same uuid, because the delete kept only the uuid. | Fixed. The delete keeps the node kind with each uuid, and it removes an edge only at an end of that kind. A test covers it. |
+| 2 | The delete hooks dropped the group of the call. | Fixed. Each of the 9 hooks passes the group, and only a row of that group goes. A test covers it. The core passes no group to these hooks today. |
+| 3 | A bulk save with one uuid two times lost the labels of the first row, and it lost an edge whose later row had a missing end node. | Fixed. The labels of the rows are joined, and the statement takes the last row with both end nodes. A test covers it. |
+| 4 | The attribute lookup compared a whole number as a 64-bit float, and it matched no list. | Fixed. A whole number compares as a whole number, and a list compares by its JSON text. A test covers it. |
+| 5 | The time limit of a write function did not reach the statements of the transaction. A negative limit turned the limit off. | Fixed. Each statement of the transaction reads the token of the limit. A negative limit or NaN throws `ArgumentException`, as in the Neo4j driver. A test covers it. |
+| 6 | When the full-text wait ended at its limit, the search ran on an index that lacked a row, with no error. | Fixed. The search throws `TimeoutException`. The value 0 turns the wait off. A test covers it. |
+| 7 | Three functions of `search_utils.py` send Cypher that the shim did not answer: `get_relevant_nodes`, `get_relevant_edges`, and `get_edge_invalidation_candidates`. | Fixed. `CypherShim.Relevant.cs` answers the three texts. It reads the filter text of the Cypher and throws `NotSupportedException` for a filter that it does not know. 2 tests cover the three functions. No function of the core calls them at the pinned version. |
+| 8 | An attribute with the value null was stored. Neo4j removes it. | Fixed. A test covers it. |
+| 9 | The UUID names of the validation script gave an object with the wrong uuid and the right content the golden name. | Fixed, and made stronger after the second review. A fixed UUID of a case gets its name from the input of the case and the golden file, with no use of the result (266 UUIDs). The script also has two checks on the raw result that use no names: a read by uuid returns only the uuids of the call, and a call returns only objects of its groups. Both found 0 wrong steps. A UUID that the run makes still gets its name by content, and the script text says so. |
+| 10 | The labels of the script hid differences: each list was sorted for the label "order", and each difference after a Neo4j-only error got one label. | Fixed. Only a list of objects is sorted. The text of `build_fulltext_query` no longer gets the label. The run with `--skip-neo4j-errors` tests the cause: each of the 35 steps is equal when the error steps do not run. The one other step with the label is a word-form difference, and it is equal with exact terms. |
+| 11 | The plan gave 7 steps for `build_fulltext_query`. The output has 6. | Fixed in the table above. |
+| 12 | `port/DECISIONS.md` has no row for `Microsoft.Data.SqlClient`, which `REVIEW.md` asks for. | Open. A change of `port/DECISIONS.md` needs the maintainer. |
+
+### The second adversarial review (2026-11-30)
+
+Task 9 asks for one review of the report and the spike code. The maintainer chose Codex again (`gpt-6-astra`, high effort). The scope was the report, the three shim handlers, the exact-term form, the fixes of the first review, and the script. It reported 12 important findings and 2 small ones. It recomputed each count of the report from the result files and found them correct. It found no SQL injection in the filter parser, no wrong order of the date groups, and no secret in a log.
+
+| # | Finding | Result |
+| --- | --- | --- |
+| 1 | A clear of one group still removed a community membership of another group, when its target community had the uuid of a cleared entity. The community edge does not store the kind of its target. | Fixed for this case. A node delete keeps the edge when a node of the other kind has the uuid and stays. A test covers it. One case is left: see open point 10. |
+| 2 | SQL Server compares two texts with no regard to the spaces at their ends, also with the binary collation. A group `tenant ` and a group `tenant` are thus one group. | Fixed for writes. A save refuses a uuid or a group that ends with a space, with `ArgumentException`. A test covers it. A read or a delete with such a value still matches the value without the space: see open point 11. |
+| 3 | A bulk save of two edges with one uuid and different end nodes stores one edge. Neo4j has no uniqueness constraint and stores two relationships. | Not changed. The uuid is the primary key of each table. Open point 12 records it for the maintainer. |
+| 4 | Two fixed UUIDs with one name and one group got no anchor, so a result with their contents swapped got the label "same". A failed save could give its UUID the name of another object. | Fixed. An anchor now compares each content field that the input gives, and a step that fails in the golden file gives no anchor. A probe with swapped contents gives a difference. Two objects that are equal in each content field still have no anchor, and the script text says so. |
+| 5 | The exact-term form took `shoe*` as a search for each word that starts with "shoe". | Fixed. A star becomes a space. A test covers it. |
+| 6 | One word of 4,000 characters in the exact-term form ended the search with no result. | Fixed. A word that does not fit in the condition of 4,000 characters is left out, and the next words still count. A test covers it. |
+| 7 | `get_relevant_nodes` searched the group of the first node for each node. The Cypher text searches the group of each node and keeps the matches of the first group. | Fixed. A node of another group has no full-text match. A test covers it. |
+| 8 | The command time limit of the client (30 seconds) could end the full-text wait before the wait limit, with `SqlException`. | Fixed. A statement that waits gets the wait limit on top of the command time limit. A test with a command time limit of 1 second covers it. |
+| 9 | The attribute lookup compared a list by its JSON text, so `[1]` was not equal to `[1.0]`. | Fixed. The lookup compares the items one by one, and two numbers compare as numbers. A test covers it. |
+| 10 | The two relevant-edge functions returned `reference_time`. Their Cypher texts do not return it. | Fixed. A test covers it. |
+| 11 | A limit below zero gave no match in the relevant functions. `collect(...)[..$limit]` of Cypher counts such a limit from the end. | Fixed. A test covers it. |
+| 12 | The script gave an error of the driver a harmless label, when the golden step was an error of Neo4j or came after one. The run with `--skip-neo4j-errors` does not show that the work of the skipped step is right. | Fixed for the labels. An error of the driver keeps the label "error" unless Graphiti itself raises that error. The plan and the report now state the limit of the skip run. |
+| 13 | The report gave 67 reads by uuid with a check. 9 of them name no uuid, so the check does not run. | Fixed. The script counts the steps where each check ran, and the documents give those counts. |
+| 14 | Three numbers of the report came from another run than the numbers of the plan. The store has about 60 methods, not 68. More than one test names a SQL Server type. | Fixed in the report. |
+
+The review gave the strongest argument against the recommendation: the wait reads the state of the whole table, so one caller that writes with no pause can stop each search. The lead measured it, and it was true (see below). The wait rule changed for that reason.
+
+### The wait for the index under a constant writer (2026-11-30)
+
+A test saves nodes in one group with no pause (about 520 saves in a second) and searches in another group directly after a save there.
+
+| Wait rule | Result |
+| --- | --- |
+| The first rule: wait until the table has no pending change and no running population | 0 of 5 searches ended. Each one failed with `TimeoutException` at the limit of 20 seconds. The index was never quiet: 800 to 3,000 changes were pending at each moment. |
+| The second rule: also end the wait when a crawl of the index started after the search started, and that crawl ended | 12 of 12 searches found their row, in 3.9 to 7.1 seconds, while the other group saved 33,892 nodes |
+
+SQL Server fills the index in crawls of 2 to 4 seconds, one after the other. The view `sys.fulltext_indexes` gives the start and the end of the last crawl.
+The second rule assumes that a crawl reads each change that was committed before the crawl started. The documentation of SQL Server does not state this. The statement thus counts only a crawl that started after the end of a crawl that the statement saw.
+The driver has the second rule now. The first state (a quiet index) still ends the wait at once, so a search with no write before it does not wait.
+
+### Choices of the lead under decision 4
+
+The maintainer did not decide these points one by one. Each is an ask-first item of this repository, and the gate of this plan confirms or changes it.
+
+1. The client library is `Microsoft.Data.SqlClient` 8.0.0. `port/DECISIONS.md` has no row for it yet (review finding 12).
+2. The driver is in `src/`, in the solution, and not packed. It has two public types, `SqlServerOptions` and the class of `AddSqlServer`.
+3. The project files of the core and of `PyCompat` each have an `InternalsVisibleTo` entry for the driver, its tests, and the validation host.
+4. The schema has the six tables and the fourth full-text index that task 2 did not have.
+5. The driver does not copy upstream defect U4. A full-text search with two groups searches both.
+6. The saga read of the operations class returns each field of the saga.
+7. The full-text score is a sum over the columns, and the text length decides between equal scores.
+8. The quickstart sets `InvariantGlobalization` to false.
+
+### Open points for the report (task 9)
+
+1. A language with no spaces between words. With the neutral word breaker, a Japanese or Chinese sentence is one word, and a full-text search finds nothing. A language-specific word breaker is a property of an index column, so one index cannot serve each language.
+2. The index wait of about 3 seconds after a write. The other design is a keyword index in plain tables, which the transaction of the write fills. The wait reads the state of the whole table. Nobody measured a search while another process writes without a pause: the wait can then reach its limit and fail.
+3. The rank on a small graph. Most ranks are 0, so the order comes from the text length. The order of the candidates in a deduplication prompt can thus differ from Neo4j.
+4. The row order of a read with no `ORDER BY`. Neo4j returns rows in the order of their creation. This driver returns them in key order. A sequence column gives the Neo4j order, and it is a schema change.
+5. Episode metadata. The driver does not store `episode_metadata`. The Neo4j read does not return it either.
+6. CI. The tests of the driver need a SQL Server service, and the `sqlserver` service in `docker-compose.yml` is still open. Until then the gate does not build the test project.
+7. The package name, and whether the driver gets its own `GraphProvider` member.
+8. Word forms. `FREETEXTTABLE` adds them, and 11 steps differ for this cause. The exact-term form removes them and ranks with another formula. The two forms have the same count of equal steps, so the default form is a decision of the maintainer.
+9. Task 8 is not started: Azure SQL Database. It needs a subscription and spend.
+10. One uuid for nodes of two kinds. A community edge does not store the kind of its target. If an edge points at an entity, a community with the same uuid comes later, and the entity is deleted, the edge stays and then points at the community. A column for the kind of the target removes the case, and it is a schema change. Generated uuids do not collide.
+11. Spaces at the end of a text. SQL Server ignores them in a comparison. The driver stores no uuid and no group with such a space, and a read with such a value finds the row without the space. Neo4j and PostgreSQL compare each character.
+12. One uuid for two edges. The uuid is the primary key of an edge table, so a second save with the uuid replaces the edge. Neo4j has no uniqueness constraint: a save with other end nodes makes a second relationship with the same uuid.
+13. The wait rule for a table that is never quiet rests on an assumption about the crawl of SQL Server (see "The wait for the index under a constant writer"). A test checks it, and no document of Microsoft states it.
