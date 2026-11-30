@@ -42,6 +42,9 @@
   <ItemGroup>
     <!-- Only the lead changes this list (port/RULES.md, R3). -->
     <InternalsVisibleTo Include="Graphiti.Net.Neo4j" />
+    <InternalsVisibleTo Include="Graphiti.Net.SqlServer" />
+    <InternalsVisibleTo Include="Graphiti.Net.SqlServer.Validation" />
+    <InternalsVisibleTo Include="Graphiti.Net.SqlServer.Tests" />
     <InternalsVisibleTo Include="Graphiti.Net.JudgeHost" />
     <InternalsVisibleTo Include="Port.Evaluation" />
     <InternalsVisibleTo Include="Graphiti.Net.E2E.Tests" />
