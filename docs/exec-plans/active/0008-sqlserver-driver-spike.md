@@ -240,7 +240,7 @@ The full-text search:
 - Each indexed column has its own `FREETEXTTABLE` call, and the score of a row is the sum. Lucene sums the score of each field in the same way. One call for all columns gave a row with the word in the name and in the summary the same rank as a row with the word in the summary only.
 - The rank of SQL Server is 0 for a word that more than half of the rows hold. On a graph of a few rows, most ranks are thus equal. The length of the indexed text then decides, shortest first, and the uuid decides after that. BM25 prefers the shorter text in the same way. This rule raised the count of equal steps from 620 to 636 at that time.
 - A statement prefix waits until the index holds each change that was committed before the search. The wait ends when the table has no pending full-text change and no running population, or when a crawl that started after the search ended (see "The wait for the index under a constant writer"). It checks each 20 ms. After 30 seconds (`SqlServerOptions.FullTextWaitSeconds`) the search fails with `TimeoutException`, because a result that lacks a committed row is wrong with no sign. The statement gets the wait limit on top of the command time limit of the client. The value 0 turns the wait off.
-- The store has a second search form, `FullTextExactTerms`. It uses `CONTAINSTABLE` with each word of the query in quotation marks, joined by `OR`. It finds only the words of the query, as Lucene does. `FREETEXTTABLE` is the default. No public option selects the form: the validation host reads the variable `GRAPHITI_SQLSERVER_FULLTEXT=exact`.
+- The store has a second search form, `FullTextExactTerms`. It uses `CONTAINSTABLE` with each word of the query in quotation marks, joined by `OR`. It finds only the words of the query, as Lucene does. `FREETEXTTABLE` was the default up to `0.1.0-preview.2`. The exact-term form is the default after it (see "The whole Act on SQL Server"). No public option selects the form: the validation host reads the variable `GRAPHITI_SQLSERVER_FULLTEXT`, with the values `exact` and `free`.
 
 The tests are the project `tests/Graphiti.Net.SqlServer.Tests`: 41 tests on the container, 41 passed, 0 skipped, in 5 minutes 37 seconds. The numbers below come from that last run. The project is not in the solution, because CI has no SQL Server.
 
@@ -273,7 +273,7 @@ dotnet build tests/Graphiti.Net.SqlServer.Validation/Graphiti.Net.SqlServer.Vali
 (set -a; . spikes/sqlserver/.env; set +a; GRAPHITI_SQLSERVER_FULLTEXT=exact python3 -B spikes/sqlserver/validate_flows.py --out artifacts/sqlserver/flows-exact.json)
 ```
 
-The script ran four times on 2026-11-30, on the final code: with each of the two search forms, and with and without the steps that fail on Neo4j.
+The script ran four times on 2026-11-30, on the code of `0.1.0-preview.2`: with each of the two search forms, and with and without the steps that fail on Neo4j. At that time `FREETEXTTABLE` was the default form. "The comparison with the golden files after the reviews" has the runs of the later code.
 
 | Run | Options | Equal steps of 767 | Equal graphs of 34 |
 | --- | --- | --- | --- |
@@ -332,7 +332,7 @@ After the second review, the quickstart ran again on the final code. `ingest --s
 
 The token use of the first two questions comes from a second run of those questions against the server, in one conversation. The `RUN_FINISHED` event of the server gives it. The first question used 6,260 input tokens and 143 output tokens with 1 search. The second question used 49,486 input tokens, of which 30,261 came from the cache, and 278 output tokens with 3 searches.
 
-Not tested in the quickstart: the whole Act (250 episodes), the Bill, `reset`, and `--resume`. The whole Act costs about 0.70 USD on Neo4j, and the maintainer did not approve that spend for the spike.
+Not tested in the quickstart at that time: the whole Act (250 episodes), the Bill, and `reset`. The whole Act ran later with the approval of the maintainer (see "The whole Act on SQL Server"). The Bill and `reset` are still not tested on SQL Server.
 
 ### The gate (2026-11-30)
 
@@ -393,6 +393,116 @@ SQL Server fills the index in crawls of 2 to 4 seconds, one after the other. The
 The second rule assumes that a crawl reads each change that was committed before the crawl started. The documentation of SQL Server does not state this. The statement thus counts only a crawl that started after the end of a crawl that the statement saw.
 The driver has the second rule now. The first state (a quiet index) still ends the wait at once, so a search with no write before it does not wait.
 
+### The third adversarial review (2026-11-30)
+
+The maintainer asked for one more review, of the final code after the merge. Codex (`gpt-6-astra`, high effort) read the range `eed4a1c..bfc736d`: the fixes of the second review and the release layer. It ran no build and no test. It reported 6 important findings and 1 small one. It found no defect in the release layer, the delete rules, the exact-term query, or the relevant helpers, and no secret in the repository.
+
+Each of the 6 defects is in version `0.1.0-preview.2`, because the review ran after the tag. The fixes are in the pull request after the release.
+
+| # | Finding | Result |
+| --- | --- | --- |
+| 1 | The attribute lookup compared a whole number with a number that has a fraction part as two 64-bit floats. So `9007199254740993` was equal to `9007199254740992.0`. Neo4j tells the two numbers apart. | Fixed, and fixed again after the fourth review, which showed that the first fix was wrong (finding 1 there). The lookup of one number sends the number as JSON text. A test covers it. |
+| 2 | The wait limit of the full-text search counted rounds of 20 ms, not time. On a busy server one round takes longer, so the wait of 30 seconds can take 75 seconds or more. | Fixed. The limit is a time on the clock of the server. The fourth review showed that the first test did not prove it (finding 6 there), and the test changed. |
+| 3 | A statement with the wait replaced the command time limit of the connection string with 30 seconds plus the wait limit. `Command Timeout=120` thus became 60 seconds. | Fixed. The statement adds the wait limit to the command time limit of the connection. The fourth review showed that the first test did not prove it (finding 6 there), and a second test reads the value. |
+| 4 | The UUID names of the validation script did not compare custom attributes. Two fixed UUIDs with the same name, group, and summary and with different attributes got no name from the input, so a result with their contents swapped got the label "same". | Fixed in the script. The name of a fixed UUID needs each content field and each custom attribute of the input object. A probe with swapped attributes gets the label "ret". The fix lost each name of an episode (finding 2 of the fourth review). |
+| 5 | The script still gave an error of the driver a harmless label, when the golden files have the same error name in some other step. | Fixed in the script. The list of error names is gone. A step with an error that is not the golden error keeps the label "error", also after an error of Neo4j. A probe covers it. |
+| 6 | The test with the constant writer was able to pass with the first wait rule: it did not make sure that the writer ran and that the index was not quiet. | Fixed after the fourth review (finding 5 there). The first fix read the index state in a second statement, which proves nothing about the wait. |
+| 7 | This plan said that `--resume` was not tested and that nobody measured a search under a constant writer. Both were done. | Fixed in the two sentences. |
+
+After these fixes, the 43 tests of the driver passed in 5 minutes and 54 seconds, and `scripts/check.sh --test` passed.
+
+### The fourth adversarial review (2026-11-30)
+
+Codex (`gpt-6-astra`, high effort) read the diff with the fixes of the third review and the new default search form, before the commit. It ran no build and no test. It reported 8 important findings. It found no defect in the T-SQL of the time limit, in the label rule for an error of the driver, or in the exact-term query for a stop word or an operator word, and no secret.
+
+| # | Finding | Result |
+| --- | --- | --- |
+| 1 | The number comparison of the third review was wrong in two ways. `decimal(38, 18)` rounds a number with more than 18 places, so 0.001 was equal to the next float, `0.0010000000000000002`. A float with an exponent in its JSON text went to the `float` branch, so `10000000000000001` was equal to `1e16`. | Fixed. A text with no point and no exponent is a whole number, and each other text is a float. Two equal texts are equal. Two whole numbers with different texts are not equal. Two floats compare as `float`. A whole number n and a float d are equal when n as a float is d and d as a `bigint` is n. SQL Server reads a float below the smallest normal float as zero, so such a float is not equal to zero. A probe on the server showed that the conversion from text to `float` tells 0.001 and its next float apart. A test covers each case. |
+| 2 | The new name rule of the script compared the enum value of an episode source with its wrapper, so each episode lost its name: 221 UUIDs had a name, not 266. Two episodes with their contents swapped got the label "same". | Fixed in the script. The rule reads an enum value with no wrapper. 266 UUIDs have a name again, and 49 of the 56 episode inputs have one. A probe that swaps the uuids of two episodes gets the label "ret". With the fix off, the same probe finds no episode with a name. |
+| 3 | The exact-term form put a whole word of the query in quotation marks. SQL Server cuts `alpha/beta` into two words and then asks for both as a phrase. Lucene asks for one of them. With the form as the default, such a query lost matches. | Fixed. The query is cut into terms where Lucene cuts it: at each character that is not a letter, a digit, a combining mark, or one of the characters inside `alice's`, `e-mail`, `example.com`, `foo_bar`, `12:30`, and `1,000`. A probe on the server confirmed the phrase rule: `"Commissioner/zzzqqq"` found 0 rows and `"Commissioner"` found 25. A test covers `/`, `(`, `;`, `@`, a point, and a comma. |
+| 4 | The sum of the command time limit and the wait limit was a checked addition. `Command Timeout=2147483647` thus ended each full-text search with `OverflowException`. | Fixed. A sum above the largest value is the largest value, and a time limit of 0 (no limit) stays 0. A test covers both. |
+| 5 | The test with the constant writer read the pending changes in a second statement after the search. A write between the two statements gave the same count with the first wait rule. The bound of 11 of 12 was also able to fail on a correct driver. | Fixed. The wait statement sets `@ft_done` to 1 at a quiet index and to 2 after the crawls. The test runs the wait statement of the driver with one more column for that value, and then searches with no wait. 12 of 12 waits ended after the crawls, in 3.5 to 5.9 seconds, and the index held the row each time, while the other group saved 30,535 nodes. The test fails if no wait ended after the crawls. |
+| 6 | Two tests of the third review passed with their fix removed. The search with `Command Timeout=1` also passes with the fixed limit of 30 seconds. A limit of 25 rounds of 20 ms ends at about 500 ms on a quiet server, inside the bounds of the test. | Fixed. A new test reads the time limit of the command for six connection strings: `Command Timeout=120` and a wait of 30 seconds give 150. The limit test runs the wait statement of the driver with a delay of 200 ms in each round, as on a busy server. A limit of 600 ms ended it after 638 ms. With a limit that counts rounds, the statement can run for 6 seconds. The index is quiet before that, so the statement ends with no error and the test fails. |
+| 7 | Two sentences of this plan about the validation runs were wrong: the same count of each label does not show that no label changed, and the two search forms differ in 6 cases, not 5. | Fixed. The section has the numbers of the runs after this review. |
+| 8 | The diff changed the driver and the script that compares it with the golden files. A change cannot modify the check that judges it (invariant 9 of `AGENTS.md`). | Fixed in the pull requests. The script changes in a pull request of its own, and the driver changes in a second one on top of it. |
+
+After the fixes, the 49 tests of the driver passed in 5 minutes and 51 seconds. `scripts/check.sh --test` passed with 0 warnings, 0 scan findings, 19,461 tests, and the judge with 1,999 of 1,999 cases. The gate does not run the tests of the driver (debt T37).
+
+The exact-term form still differs from Lucene for a word with a hyphen: SQL Server keeps `e-mail` as one word, and Lucene cuts it. The form keeps the hyphen, so a query for `e-mail` finds `e-mail` and does not find `mail`.
+
+### The whole Act on SQL Server (2026-11-30)
+
+The maintainer approved the spend for the whole Act. `ingest --resume` ran on the 250 episodes with a window of 3, on the container of task 1. The Docker machine has 7.7 GiB, and SQL Server had a memory target of 3.43 GB. The database already held the 7 episodes of the sample. A probe run with `FREETEXTTABLE` added 6 episodes (sections 200 to 205) between the two rows of the table.
+
+| Search form | Episodes | Time | Result |
+| --- | --- | --- | --- |
+| `FREETEXTTABLE`, the default of `0.1.0-preview.2` | 87 in 3 runs | 1,142 seconds | Failed. Run 1 ended after 84 episodes with a connection time-out. Runs 2 and 3 ended after 3 and 0 episodes with error 701 of SQL Server: "There is insufficient system memory in resource pool 'default' to run this query." |
+| Exact terms (`CONTAINSTABLE`) | 150 in 3 runs | 1,426 seconds | Finished. Two of the runs stopped at a reply of the model (see below), and `--resume` continued. The last run ingested 100 episodes in 793 seconds. |
+
+The cause of error 701 is the memory that SQL Server uses for a `FREETEXTTABLE` query. The error log of the server showed 1,530 MB in the memory clerk `MEMORYCLERK_FULLTEXT` at the first error. The memory of one query grows with the count of words in the query text. The ingestion searches with a whole name or fact as the query, and it runs some searches at the same time.
+
+The table gives the highest value of that memory clerk during one query on the fact column of the quickstart database (492 facts):
+
+| Words in the query | `FREETEXTTABLE` | Exact terms |
+| --- | --- | --- |
+| 1 | 0 MB, 1 ms | Not measured |
+| 5 | 2 MB, 5 ms | Not measured |
+| 15 | 21 MB, 14 ms | 0 MB, 3 ms |
+| 30 | 40 MB, 27 ms | 0 MB, 7 ms |
+| 100 | 123 MB, 103 ms | Not measured |
+
+A sample during an ingestion with `FREETEXTTABLE` showed 330 to 700 MB with 1 to 4 such queries at the same moment. During the runs with exact terms, a script read the memory clerk each 10 seconds: it was 0 MB in each of the 136 samples, with up to 18 full-text queries at the same moment.
+
+For this reason, the exact-term form is now the default form of the driver (choice 9 of the lead below). Not measured: `FREETEXTTABLE` with a limit on the count of words, and a server with more memory.
+
+The graph at the end has 250 episodes, 368 entities, 1,041 facts, and 1,492 links from an episode to an entity. 128 entities have the label `Duty`, 81 `Party`, 79 `Instrument`, 32 `OnlineService`, and 24 `Authority`.
+
+All runs together, with the failed runs and a probe of 6 sections, used 9,741,666 input tokens and 820,722 output tokens of `gpt-6-luna`. At the prices of the quickstart README, this is about 0.69 USD.
+
+In 2 of the 1,054 calls of the prompt `dedupe_edges.resolve_edge` in the runs with exact terms, the reply of the model had neither `duplicate_facts` nor `contradicted_facts`. The model `EdgeDuplicate` needs both, so the call failed with `ValidationException`, and the `ingest` command stopped. The 841 calls of the runs with `FREETEXTTABLE` had no such reply. The driver has no part in this error. The quickstart README names it ("The ingestion can fail with a validation error"): each call sends its schema, which is not strict, so the model sometimes returns the wrong shape. The full run of the Act on Neo4j failed 2 times in about 1,100 calls of this kind, which is the same rate. Debt T33 holds the work on the schema (decision D57).
+
+The page then ran against the whole Act. The question "What must a provider do after it gets a removal notice for cyber-abuse material targeted at an Australian adult, and what happens if it does not comply?" made 1 search, which returned 10 facts between 13 entities. The answer gave the time limit of 24 hours with a footnote to section 88. It gave the civil penalty of 500 penalty units with a footnote to section 91. The 10 facts came from 10 sections. 8 of them (sections 4, 7, 25, 29, 70, 87, 89, and 90) were not in the sample of 7 sections.
+
+### The comparison with the golden files after the reviews (2026-11-30)
+
+The default search form of the driver and three rules of the script changed, so the script ran four times again, on the code after the fourth review.
+
+```bash
+dotnet build tests/Graphiti.Net.SqlServer.Validation/Graphiti.Net.SqlServer.Validation.csproj
+(set -a; . spikes/sqlserver/.env; set +a; python3 -B spikes/sqlserver/validate_flows.py --verbose --out artifacts/sqlserver/flows.json)
+(set -a; . spikes/sqlserver/.env; set +a; python3 -B spikes/sqlserver/validate_flows.py --verbose --skip-neo4j-errors --out artifacts/sqlserver/flows-skip.json)
+(set -a; . spikes/sqlserver/.env; set +a; GRAPHITI_SQLSERVER_FULLTEXT=free python3 -B spikes/sqlserver/validate_flows.py --verbose --out artifacts/sqlserver/flows-free.json)
+(set -a; . spikes/sqlserver/.env; set +a; GRAPHITI_SQLSERVER_FULLTEXT=free python3 -B spikes/sqlserver/validate_flows.py --verbose --skip-neo4j-errors --out artifacts/sqlserver/flows-free-skip.json)
+```
+
+| Run | Options | Equal steps of 767 | Equal graphs of 34 |
+| --- | --- | --- | --- |
+| Default | None. Exact terms (`CONTAINSTABLE`). | 647 | 25 |
+| No Neo4j error steps | `--skip-neo4j-errors` | 682 | 31 |
+| `FREETEXTTABLE` | `GRAPHITI_SQLSERVER_FULLTEXT=free` | 640 | 26 |
+| `FREETEXTTABLE` and no Neo4j error steps | Both | 677 | 32 |
+
+Facts from the four runs:
+
+- The default run has 120 different steps. 31 are an error of the Neo4j server, and 33 come after such an error. 12 have the same objects in another order, 30 have another return value, 7 have other model calls, and 7 have the label "error".
+- Each of the 7 "error" steps is a stored model reply that is not found (`JudgeMissingReplyException`). They are in `recorded.custom_types` (3), `recorded.custom_types_strong` (2), `recorded.search_recipes`, and `recorded.communities`. No step of the four runs failed with `NotSupportedException` or with an error of SQL Server.
+- 266 fixed UUIDs have a name from the input, as before the new rules. No step has an object with the wrong identity.
+- The group check ran in 328 steps of the default run and the uuid check in 47 steps. Both found 0 wrong steps in each of the four runs.
+- The two forms have another label or another graph in 6 cases. The exact-term form has more equal steps in `direct.ops_search_other` (49 against 48), `direct.isolation_search_recipes` (40 against 36), and `recorded.concurrent` (4 against 1). `FREETEXTTABLE` has more in `recorded.communities` (6 against 5). `direct.ops_search_nodes` and `recorded.quickstart` have the same count and another label in one step.
+- The counts move between two runs of one form, as before. `recorded.concurrent` had 2 equal steps with exact terms in the run before the fourth review and 4 in this run.
+- With the error steps not run, the graph at the end is equal in 31 of 34 cases with exact terms. The other 3 cases stop at a stored reply that is not found (`recorded.search_recipes`, `recorded.communities`, and `recorded.custom_types_strong`).
+- The 55 full-text search steps of the default run took 3 ms at the median. The longest took 4,109 ms, after a write.
+
+### The release of 0.1.0-preview.2 (2026-11-30)
+
+| Run | Commit | Result |
+| --- | --- | --- |
+| 46343883817, tag `v0.1.0-preview.2` | `aa288e4` | Passed. The job `pack` ran the gate and `scripts/pack.sh --test --smoke`. The maintainer approved the job `publish` in the environment `nuget`. It pushed three packages and three symbol packages at 03:11 UTC. |
+
+At 04:07 UTC, nuget.org listed version `0.1.0-preview.2` of `Graphiti.Net`, `Graphiti.Net.Neo4j`, and `Graphiti.Net.SqlServer`.
+
+Known defects of this version of `Graphiti.Net.SqlServer`: the 6 findings of the third review, and the memory use of the default search form. With that form, an ingestion of some hundred episodes can end with error 701 on a server with about 3 GB of memory.
+
 ### Choices of the lead under decision 4
 
 The maintainer did not decide these points one by one. Each is an ask-first item of this repository, and the gate of this plan confirms or changes it.
@@ -405,17 +515,18 @@ The maintainer did not decide these points one by one. Each is an ask-first item
 6. The saga read of the operations class returns each field of the saga.
 7. The full-text score is a sum over the columns, and the text length decides between equal scores.
 8. The quickstart sets `InvariantGlobalization` to false.
+9. The exact-term form is the default form of the full-text search, after `0.1.0-preview.2`. The cause is the memory use of `FREETEXTTABLE` (see "The whole Act on SQL Server"). The effect on a caller: a query for "shoes" no longer finds "shoe", as in Lucene, and the rank is not a BM25 rank. `FREETEXTTABLE` stays in the store as the second form, with no public option.
 
 ### Open points for the report (task 9)
 
 1. A language with no spaces between words. With the neutral word breaker, a Japanese or Chinese sentence is one word, and a full-text search finds nothing. A language-specific word breaker is a property of an index column, so one index cannot serve each language.
-2. The index wait of about 3 seconds after a write. The other design is a keyword index in plain tables, which the transaction of the write fills. The wait reads the state of the whole table. Nobody measured a search while another process writes without a pause: the wait can then reach its limit and fail.
+2. The index wait of about 3 seconds after a write. The other design is a keyword index in plain tables, which the transaction of the write fills. The wait reads the state of the whole table. The lead measured a search while another process writes without a pause, after the second review. The wait rule changed (see "The wait for the index under a constant writer").
 3. The rank on a small graph. Most ranks are 0, so the order comes from the text length. The order of the candidates in a deduplication prompt can thus differ from Neo4j.
 4. The row order of a read with no `ORDER BY`. Neo4j returns rows in the order of their creation. This driver returns them in key order. A sequence column gives the Neo4j order, and it is a schema change.
 5. Episode metadata. The driver does not store `episode_metadata`. The Neo4j read does not return it either.
 6. CI. The tests of the driver need a SQL Server service, and the `sqlserver` service in `docker-compose.yml` is still open. Until then the gate does not build the test project.
 7. Whether the driver gets its own `GraphProvider` member. The package name is `Graphiti.Net.SqlServer` (decision D58).
-8. Word forms. `FREETEXTTABLE` adds them, and 11 steps differ for this cause. The exact-term form removes them and ranks with another formula. The two forms have the same count of equal steps, so the default form is a decision of the maintainer.
+8. Word forms. `FREETEXTTABLE` adds them, and 11 steps differ for this cause. The exact-term form removes them and ranks with another formula. The two forms have about the same count of equal steps. The lead made the exact-term form the default because of the memory use of `FREETEXTTABLE` (choice 9), and the maintainer confirms or changes it.
 9. Task 8 is not started: Azure SQL Database. It needs a subscription and spend.
 10. One uuid for nodes of two kinds. A community edge does not store the kind of its target. If an edge points at an entity, a community with the same uuid comes later, and the entity is deleted, the edge stays and then points at the community. A column for the kind of the target removes the case, and it is a schema change. Generated uuids do not collide.
 11. Spaces at the end of a text. SQL Server ignores them in a comparison. The driver stores no uuid and no group with such a space, and a read with such a value finds the row without the space. Neo4j and PostgreSQL compare each character.

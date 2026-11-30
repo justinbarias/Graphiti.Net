@@ -185,6 +185,8 @@ The server never prints the connection string or the password.
 
 SQL Server adds a change to a full-text index after the write, not in the write. So a full-text search waits until the index holds each write. The wait is about 3 seconds after a write, and it was up to 8 seconds on a busy server. If the index does not hold each write after 30 seconds, the search fails with a `TimeoutException`. A search with no write before it does not wait.
 
+The whole Act ran on SQL Server on 2026-11-30: 250 episodes, 368 entities, and 1,041 facts. The last 100 episodes took 13 minutes with a window of 3. The example builds the driver from this repository. The package `Graphiti.Net.SqlServer` in version `0.1.0-preview.2` has an earlier full-text search form, which used up the memory of the server after about 90 episodes (plan 0008).
+
 The vector columns have the size of the setting `EMBEDDING_DIM` of Graphiti (1024 by default) from the first start. Keep that setting the same for one database.
 
 ## The ontology

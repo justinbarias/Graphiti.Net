@@ -71,7 +71,7 @@ static async Task RunAsync(IServiceProvider provider)
 ## Limits of the preview
 
 - SQL Server adds a change to a full-text index after the write. A full-text search waits until the index holds each earlier write: about 3 seconds after a write. If the index does not hold each write after `SqlServerOptions.FullTextWaitSeconds` (30 by default), the search throws `TimeoutException`.
-- The full-text rank is not the Lucene score of Neo4j, so a search can return its results in another order. A search also finds other forms of a word: "shoes" finds "shoe".
+- The full-text rank is not the Lucene score of Neo4j, so a search can return its results in another order. A search finds only the words of the query, as in Neo4j: "shoes" does not find "shoe". Version `0.1.0-preview.2` also finds other forms of a word, and its searches can use up the memory of the server during a large ingestion.
 - A full-text search finds nothing in a text with no spaces between words, for example Japanese.
 - A `uuid` holds at most 255 characters and a `group_id` at most 128. Neither can end with a space.
 - The schema can change in a later preview, with no migration.

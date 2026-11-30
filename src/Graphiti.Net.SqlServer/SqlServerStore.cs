@@ -298,16 +298,10 @@ internal sealed partial class SqlServerStore(SqlServerDb db, int embeddingDimens
                 case bool flag:
                     match += "a.[type] = 3 AND a.[value] = " + (flag ? "N'true'" : "N'false'");
                     break;
-                case long or int:
-                    // A whole number compares as a whole number, so two numbers above 2^53 that differ do not match.
-                    // A stored number with a fraction part or an exponent compares as a 64-bit float.
-                    match += $"a.[type] = 2 AND (TRY_CONVERT(bigint, a.[value]) = @attribute_{index} "
-                        + $"OR (TRY_CONVERT(bigint, a.[value]) IS NULL AND TRY_CONVERT(float, a.[value]) = CONVERT(float, @attribute_{index})))";
-                    parameters.Add(SqlServerDb.Number("attribute_" + index, Convert.ToInt64(value, CultureInfo.InvariantCulture)));
-                    break;
-                case double or float:
-                    match += $"a.[type] = 2 AND TRY_CONVERT(float, a.[value]) = @attribute_{index}";
-                    parameters.Add(SqlServerDb.Real("attribute_" + index, Convert.ToDouble(value, CultureInfo.InvariantCulture)));
+                case long or int or double or float:
+                    // The value goes as its JSON text, so that the comparison reads both numbers in the same way.
+                    match += $"a.[type] = 2 AND {NumbersEqual("a.[value]", "@attribute_" + index)}";
+                    parameters.Add(SqlServerDb.Text("attribute_" + index, SqlServerDb.ToJson(value)));
                     break;
                 case System.Collections.IDictionary:
                     // Neo4j stores no map as a property, so no node has such a value.
@@ -321,10 +315,7 @@ internal sealed partial class SqlServerStore(SqlServerDb db, int embeddingDimens
                     match += $"a.[type] = 4 AND NOT EXISTS (SELECT 1 FROM OPENJSON(a.[value]) AS x "
                         + $"FULL JOIN OPENJSON(@attribute_{index}) AS y ON x.[key] = y.[key] "
                         + "WHERE x.[key] IS NULL OR y.[key] IS NULL OR x.[type] <> y.[type] OR x.[type] = 0 OR NOT ("
-                        + "(x.[type] = 2 AND CASE "
-                        + "WHEN TRY_CONVERT(bigint, x.[value]) IS NOT NULL AND TRY_CONVERT(bigint, y.[value]) IS NOT NULL "
-                        + "THEN IIF(TRY_CONVERT(bigint, x.[value]) = TRY_CONVERT(bigint, y.[value]), 1, 0) "
-                        + "ELSE IIF(TRY_CONVERT(float, x.[value]) = TRY_CONVERT(float, y.[value]), 1, 0) END = 1) "
+                        + $"(x.[type] = 2 AND {NumbersEqual("x.[value]", "y.[value]")}) "
                         + $"OR (x.[type] <> 2 AND x.[value] COLLATE {C} = y.[value] COLLATE {C})))";
                     parameters.Add(SqlServerDb.Json("attribute_" + index, value));
                     break;
@@ -344,6 +335,33 @@ internal sealed partial class SqlServerStore(SqlServerDb db, int embeddingDimens
         }
 
         return EntityNodesAsync(null, where, parameters, cancellationToken, top: "TOP (@limit)");
+    }
+
+    /// <summary>
+    /// The SQL test that two JSON number texts are the same number, as Cypher compares numbers: 1 is equal to 1.0,
+    /// 0.0 is equal to -0.0, and two numbers that differ are not equal, also above 2^53. A text with no point and
+    /// no exponent is a whole number of 64 bits, and each other text is a 64-bit float. The JSON writer gives one
+    /// text for one number, so two equal texts are equal numbers, and two whole numbers with different texts are
+    /// not equal. Two floats compare as <c>float</c>. A whole number n and a float d are equal when n as a float is
+    /// d and d as a whole number is n: the first test alone takes 2^53 + 1 for 2^53. SQL Server reads a float
+    /// below the smallest normal float as zero, so a float that reads as zero is equal to zero only when its text
+    /// has no digit from 1 to 9. The test gives true or false and never the unknown value of SQL.
+    /// </summary>
+    private static string NumbersEqual(string x, string y)
+    {
+        const string Float = "LIKE '%[.eE]%'";
+
+        // The float is the first argument and the whole number is the second.
+        static string Mixed(string d, string n) =>
+            $"IIF(TRY_CONVERT(float, {d}) = TRY_CONVERT(float, {n}) "
+            + $"AND TRY_CONVERT(bigint, TRY_CONVERT(float, {d})) = TRY_CONVERT(bigint, {n}) "
+            + $"AND (TRY_CONVERT(float, {d}) <> 0 OR {d} NOT LIKE '%[1-9]%'), 1, 0)";
+
+        return $"CASE WHEN {x} COLLATE {C} = {y} COLLATE {C} THEN 1 "
+            + $"WHEN {x} NOT {Float} AND {y} NOT {Float} THEN 0 "
+            + $"WHEN {x} {Float} AND {y} {Float} THEN IIF(TRY_CONVERT(float, {x}) = TRY_CONVERT(float, {y}) "
+            + $"AND (TRY_CONVERT(float, {x}) <> 0 OR ({x} NOT LIKE '%[1-9]%' AND {y} NOT LIKE '%[1-9]%')), 1, 0) "
+            + $"WHEN {x} {Float} THEN {Mixed(x, y)} ELSE {Mixed(y, x)} END = 1";
     }
 
     /// <summary>The embeddings of entity nodes by uuid. A node with no stored embedding has the value null.</summary>
