@@ -9,7 +9,7 @@
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <!-- These packages are dependencies of the example only. The two product packages do not reference them. -->
+    <!-- These packages are dependencies of the example only. The product packages do not reference them. -->
     <PackageReference Include="Microsoft.Agents.AI" />
     <PackageReference Include="Microsoft.Agents.AI.Hosting.AGUI.AspNetCore" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />

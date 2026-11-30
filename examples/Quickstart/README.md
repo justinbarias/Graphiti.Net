@@ -148,7 +148,7 @@ An example. The question: "What are the conditions for a service to be a social 
 
 ## Run on SQL Server
 
-The example can keep the graph in SQL Server 2025 and not in Neo4j. The driver is the project `src/Graphiti.Net.SqlServer`. It is a spike of plan 0008 and not a package. The two databases do not share data, so you ingest the Act again for SQL Server.
+The example can keep the graph in SQL Server 2025 and not in Neo4j. The driver is the project `src/Graphiti.Net.SqlServer`, and the package `Graphiti.Net.SqlServer` is an early preview of it (plan 0008). The two databases do not share data, so you ingest the Act again for SQL Server.
 
 1. Build the container image and start the container. The image is SQL Server 2025 with full-text search, from `spikes/sqlserver/Dockerfile`. Microsoft supports the image only on x86-64 hosts, and on an arm64 host it runs under emulation. Before you start the container, make the file `spikes/sqlserver/.env` with the three lines `ACCEPT_EULA=Y`, `MSSQL_PID=Developer`, and `MSSQL_SA_PASSWORD=<a password that you select>`. The file is git-ignored.
 

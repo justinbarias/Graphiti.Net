@@ -1,6 +1,6 @@
 name: publish
 
-# A tag that starts with v packs both packages, runs the gate, and pushes the packages to nuget.org.
+# A tag that starts with v packs the three packages, runs the gate, and pushes the packages to nuget.org.
 # A run from workflow_dispatch packs and stops before the push.
 # The push uses NuGet trusted publishing, so the repository holds no API key. See docs/RELIABILITY.md, section Release.
 on:
@@ -88,5 +88,7 @@ jobs:
           push() { dotnet nuget push "$1" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate "${@:2}"; }
           push packages/Graphiti.Net.[0-9]*.nupkg --no-symbols
           push packages/Graphiti.Net.Neo4j.[0-9]*.nupkg --no-symbols
+          push packages/Graphiti.Net.SqlServer.[0-9]*.nupkg --no-symbols
           push packages/Graphiti.Net.[0-9]*.snupkg
           push packages/Graphiti.Net.Neo4j.[0-9]*.snupkg
+          push packages/Graphiti.Net.SqlServer.[0-9]*.snupkg

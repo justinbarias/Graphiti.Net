@@ -41,9 +41,9 @@ If the network level blocks `dot.net`, `scripts/setup-env.sh` falls back to the 
 
 ## Release
 
-The workflow `.github/workflows/publish.yml` packs both packages and pushes them to nuget.org with NuGet trusted publishing. The repository holds no API key.
+The workflow `.github/workflows/publish.yml` packs the three packages and pushes them to nuget.org with NuGet trusted publishing. The repository holds no API key.
 A push of a tag that starts with `v` starts it. A run from `workflow_dispatch` packs and stops before the push.
-`scripts/pack.sh --test --smoke` does the same work on a local machine. It builds Release, runs the tests and the judge on that build, and packs the same files. It checks the packages with `scripts/check_packages.py` and installs them into a scratch copy of the quickstart server.
+`scripts/pack.sh --test --smoke` does the same work on a local machine. It builds Release, runs the tests and the judge on that build, and packs the same files. It checks the packages with `scripts/check_packages.py` and installs them into a scratch copy of the quickstart server. No step of it runs the SQL Server driver, because the gate has no SQL Server (debt T37): the tests of that driver run by hand on the container of `spikes/sqlserver/`.
 
 The maintainer does these steps once, before the first tag. If the environment `nuget` does not exist, GitHub creates it with no reviewer, and then no approval stops the push.
 
@@ -56,7 +56,7 @@ For each release:
 1. Set `Version` in `Directory.Build.props`, and merge the change into `main`.
 2. Push the tag `v` plus that version, for example `v0.1.0-preview.1`. The tag must point at a commit on `main`.
 3. Wait for the job `pack`. It runs the gate on the Debug build, the tests and the judge on the Release build, the packing, and the smoke test.
-4. Approve the job `publish` in the GitHub run. It pushes `Graphiti.Net` first and `Graphiti.Net.Neo4j` second. Then it pushes the symbols of each.
+4. Approve the job `publish` in the GitHub run. It pushes `Graphiti.Net` first, then `Graphiti.Net.Neo4j` and `Graphiti.Net.SqlServer`. Then it pushes the symbols of each.
 5. If a push stops half way, run the job again. The option `--skip-duplicate` skips each package that nuget.org already holds.
 
 ## Diagnostics
