@@ -24,6 +24,7 @@ Evidence by area. A cell says what was run and when. "Not verified" means that n
 | Devcontainer | None | Not verified. Debt T1. | |
 | Claude cloud session | None | Not verified. Debt T2. | |
 | CI | `.github/workflows/ci.yml` on GitHub, push to `main` and each pull request | The job `check` passed for pull request 55. The workflow `mutation` starts only by hand, and no run of it is measured yet. | 2026-11-28 |
+| SQL Server driver (spike, plan 0008) | The 41 tests of `tests/Graphiti.Net.SqlServer.Tests` on the container, `spikes/sqlserver/validate_flows.py` against the golden flow files, and the quickstart with `GRAPH_PROVIDER=sqlserver` | 41 tests passed. 643 of 767 flow steps are equal, and 676 are equal when the steps that fail on Neo4j do not run. [The report](design-docs/sqlserver-driver-spike-report.md) names the cause of each other step. The quickstart ingested 7 sections and answered 3 questions in the page. Two Codex reviews: 21 of 22 important findings have a fix. Not in CI (debt T37). | 2026-11-30, macOS arm64, SQL Server 2025 under emulation |
 | Product code | None | No ported code. 0 of 114 MVP units done. | |
 
 Open gaps are in the [debt tracker](exec-plans/tech-debt-tracker.md).
