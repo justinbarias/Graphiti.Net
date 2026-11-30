@@ -18,12 +18,14 @@ internal sealed partial class SqlServerStore
     }
 
     /// <summary>
-    /// Gets or sets a value that selects the exact-term form of the full-text search. The default form is
-    /// <c>FREETEXTTABLE</c>, which ranks with BM25 and also finds other forms of a word ("shoe" for "shoes"). The
+    /// Gets or sets a value that selects the exact-term form of the full-text search, which is the default. The
     /// exact-term form is <c>CONTAINSTABLE</c> with each word of the query in quotes and <c>OR</c> between them. It
-    /// finds only the words of the query, as Lucene does, and it ranks with another formula. Plan 0008 compares both.
+    /// finds only the words of the query, as Lucene does. The other form is <c>FREETEXTTABLE</c>, which ranks with
+    /// BM25 and also finds other forms of a word ("shoe" for "shoes"). The memory that SQL Server uses for one
+    /// <c>FREETEXTTABLE</c> query grows with the count of words in the query: 123 MB for 100 words in the
+    /// measurement of plan 0008. The parallel searches of one episode then use up the memory of the server.
     /// </summary>
-    internal bool FullTextExactTerms { get; set; }
+    internal bool FullTextExactTerms { get; set; } = true;
 
     // ------------------------------------------------------------------ filters
 
@@ -191,19 +193,22 @@ internal sealed partial class SqlServerStore
     /// off: the search then reads what the index holds at that moment.
     /// </para>
     /// </remarks>
-    private string WaitForIndex(string table)
+    internal string WaitForIndex(string table)
     {
         if (FullTextWaitMilliseconds <= 0)
         {
             return "SET NOCOUNT ON;\n";
         }
 
-        var rounds = Math.Max(1, FullTextWaitMilliseconds / 20);
+        var milliseconds = FullTextWaitMilliseconds.ToString(CultureInfo.InvariantCulture);
         var seconds = (FullTextWaitMilliseconds / 1000.0).ToString("0.###", CultureInfo.InvariantCulture);
         return SqlServerDb.FullTextWaitMark + $"""
 
             SET NOCOUNT ON;
-            DECLARE @ft_object int = OBJECT_ID(N'graphiti.{table}'), @ft_round int = 0, @ft_done bit = 0;
+            -- @ft_done is 1 when the wait ends at a quiet index and 2 when it ends after the crawls.
+            -- The limit is a time and not a count of rounds, because a delay can take longer than its 20 ms on a busy server.
+            DECLARE @ft_object int = OBJECT_ID(N'graphiti.{table}'), @ft_done tinyint = 0;
+            DECLARE @ft_limit datetime2(3) = DATEADD(millisecond, {milliseconds}, SYSUTCDATETIME());
             DECLARE @ft_start datetime, @ft_end datetime, @ft_last datetime, @ft_new int = 0, @ft_need int;
             SELECT @ft_last = crawl_start_date, @ft_end = crawl_end_date FROM sys.fulltext_indexes WHERE object_id = @ft_object;
             -- A crawl that runs now ends after this moment, so the next crawl reads each earlier change: 1 new crawl.
@@ -220,14 +225,11 @@ internal sealed partial class SqlServerStore
                     IF @ft_start IS NOT NULL AND (@ft_last IS NULL OR @ft_start <> @ft_last)
                         SELECT @ft_new += 1, @ft_last = @ft_start;
                     IF @ft_new - IIF(@ft_end IS NULL, 1, 0) >= @ft_need
-                        SET @ft_done = 1;
-                    ELSE IF @ft_round >= {rounds}
+                        SET @ft_done = 2;
+                    ELSE IF SYSUTCDATETIME() >= @ft_limit
                         THROW {SqlServerDb.FullTextWaitError}, N'The full-text index of graphiti.{table} did not hold each change after {seconds} seconds.', 1;
                     ELSE
-                    BEGIN
                         WAITFOR DELAY '00:00:00.020';
-                        SET @ft_round += 1;
-                    END;
                 END;
             END;
 
@@ -251,13 +253,38 @@ internal sealed partial class SqlServerStore
     /// condition has at most 4,000 characters, which is the limit of the parameter, so a very long query loses its
     /// last words.
     /// </summary>
+    private static IEnumerable<string> Terms(string query)
+    {
+        var start = -1;
+        for (var i = 0; i <= query.Length; i++)
+        {
+            var inside = i < query.Length && (char.IsLetterOrDigit(query[i])
+                || char.IsSurrogate(query[i])
+                || char.GetUnicodeCategory(query[i]) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+                || "'\u2019._:-".Contains(query[i], StringComparison.Ordinal)
+                || (query[i] == ',' && i > 0 && i + 1 < query.Length && char.IsDigit(query[i - 1]) && char.IsDigit(query[i + 1])));
+            if (inside && start < 0)
+            {
+                start = i;
+            }
+            else if (!inside && start >= 0)
+            {
+                yield return query[start..i];
+                start = -1;
+            }
+        }
+    }
+
     internal static string? ExactTermsQuery(string query)
     {
         var condition = new System.Text.StringBuilder();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // A quotation mark ends a term, and a star at the end of a term in quotation marks asks for each word with
-        // that start. Neither is a part of a word, so each becomes a space.
-        foreach (var word in query.Replace('"', ' ').Replace('*', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        // A term in quotation marks is a phrase: SQL Server breaks "alpha/beta" into two words and then asks for
+        // both, one after the other. Lucene asks for one of them. So the query is cut into terms where Lucene cuts
+        // it. A letter, a digit, a combining mark, and the characters of "alice's", "e-mail", "example.com",
+        // "foo_bar", "12:30", and "1,000" stay together. Each other character ends a term, also a quotation mark
+        // and a star: a star at the end of a term in quotation marks asks for each word with that start.
+        foreach (var word in Terms(query))
         {
             if (!word.Any(char.IsLetterOrDigit) || !seen.Add(word))
             {

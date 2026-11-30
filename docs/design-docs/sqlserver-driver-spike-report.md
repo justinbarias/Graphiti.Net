@@ -2,6 +2,7 @@
 
 Status: report of [plan 0008](../exec-plans/active/0008-sqlserver-driver-spike.md), 2026-11-30. The build decision of the maintainer is open.
 On 2026-11-30, after this report, the maintainer chose to release the driver as the early preview package `Graphiti.Net.SqlServer` in version `0.1.0-preview.2` (decision D58). The tasks of "Before a package" are thus open tasks of a package that exists.
+The section "After the release" has the work that came after the release: two more reviews, the whole Act, and a change of the default search form. The other sections give the state at the release.
 The plan holds each command and each measurement. This report gives the conclusions and the recommendation.
 
 ## Recommendation
@@ -18,12 +19,37 @@ Reasons:
 
 The section "The argument against the recommendation" gives the other side. Five tasks come before a package (see "Before a package").
 
+## After the release
+
+Four things came after the tag `v0.1.0-preview.2`, all on 2026-11-30. Plan 0008 has the commands and the numbers.
+
+A third review. Codex read the final code and reported 6 important findings. The attribute lookup compared a whole number with a number that has a fraction part as two floats. The wait limit counted rounds, not time. A statement with the wait replaced the command time limit of the connection string. The validation script still hid two kinds of difference. One test was able to pass with the first wait rule. Each finding has a fix with a test or a probe. Each of the 6 defects is in version `0.1.0-preview.2`.
+
+A fourth review. Codex read the fixes of the third review and the new default search form before the commit, and it reported 8 important findings. Two fixes of the third review were wrong: the number comparison still took two different numbers for one, and the new name rule of the script lost the name of each episode. The exact-term form asked for a phrase where the query has a character such as `/` between two words. A large command time limit ended each search with an overflow error. Three tests did not prove their fix. Each finding has a fix, and the script changes in a pull request of its own.
+
+The whole Act. With `FREETEXTTABLE`, the ingestion failed after 87 episodes with error 701 of SQL Server ("insufficient system memory"). The memory that SQL Server uses for one `FREETEXTTABLE` query grows with the count of words in the query: 21 MB for 15 words and 123 MB for 100 words. The ingestion searches with a whole name or fact, and it runs some searches at the same time. The server had a memory target of 3.43 GB, and its full-text memory held 1,530 MB at the first error. The exact-term form used 0 MB in the same measurement.
+
+The default search form. For this reason, the exact-term form is now the default of the driver. With it, the other 150 episodes ran with 0 MB of full-text memory in each of 136 samples. The graph has 250 episodes, 368 entities, and 1,041 facts, and the page answered a question from sections that the sample did not hold. All runs together cost about 0.69 USD.
+
+| Run on the later code | Equal steps of 767 | Equal graphs of 34 |
+| --- | --- | --- |
+| Default: exact terms | 647 | 25 |
+| The same, and the Neo4j error steps do not run | 682 | 31 |
+| `FREETEXTTABLE` (`GRAPHITI_SQLSERVER_FULLTEXT=free`) | 640 | 26 |
+| `FREETEXTTABLE`, and the Neo4j error steps do not run | 677 | 32 |
+
+The 49 tests of the driver passed. No step of the four runs failed with `NotSupportedException` or with an error of SQL Server.
+
+The recommendation does not change. The finding adds one cost to the built-in full-text search: its word-form search is not usable for an ingestion on a small server. It also changes the search result for a caller: a query for "shoes" no longer finds "shoe", as in Neo4j.
+
+Still open on SQL Server: the Bill, `reset`, and Azure SQL Database (task 8). Not measured: a `FREETEXTTABLE` query with a limit on the count of words, and a server with more memory. During the last runs, 2 of 1,054 replies of the model to one prompt had no field, and the `ingest` command stopped. `--resume` continued. The driver has no part in that error, and its cause is not known.
+
 ## What the spike built
 
 | Part | Content |
 | --- | --- |
 | `src/Graphiti.Net.SqlServer` | The driver: 12 C# files with 3,984 lines, and `Schema.sql` with 255 lines. Not packed at the time of the report. |
-| `tests/Graphiti.Net.SqlServer.Tests` | 41 tests on the container. Not in the solution, because CI has no SQL Server. |
+| `tests/Graphiti.Net.SqlServer.Tests` | 41 tests on the container at the release, and 49 after the fourth review. Not in the solution, because CI has no SQL Server. |
 | `tests/Graphiti.Net.SqlServer.Validation` | A host with the protocol of the judge host, for the flow cases |
 | `spikes/sqlserver/validate_flows.py` | The comparison of each flow case with the golden file of the judge. It changes no file of the judge. |
 | `spikes/sqlserver/Dockerfile` | SQL Server 2025 with full-text search |
@@ -58,7 +84,7 @@ The script ran four times, for the two search forms of the driver, and with and 
 
 | Run | Equal steps of 767 | Equal graphs of 34 |
 | --- | --- | --- |
-| Default: `FREETEXTTABLE` | 643 | 26 |
+| `FREETEXTTABLE`, the default form at that time | 643 | 26 |
 | The same, and a step whose golden result is an error of the Neo4j server does not run (`--skip-neo4j-errors`) | 676 | 32 |
 | Exact terms: `CONTAINSTABLE` (`GRAPHITI_SQLSERVER_FULLTEXT=exact`) | 645 | 24 |
 | Exact terms, and the Neo4j error steps do not run | 680 | 30 |
@@ -112,7 +138,7 @@ The quickstart server and its page ran on SQL Server with the real chat model `g
 | Logs of both runs | No error and no warning. No log holds the password or the key. |
 
 A run of the first two questions without the page gave the token use, from the `RUN_FINISHED` event of the server. The first question used 6,260 input tokens and 143 output tokens with 1 search. The second question used 49,486 input tokens, of which 30,261 came from the cache, and 278 output tokens with 3 searches.
-Not run: the whole Act (250 episodes), the Bill, `reset`, and a second process that ingests at the same time. The whole Act costs about 0.70 USD on Neo4j, and the maintainer did not approve that spend for the spike.
+Not run at the release: the whole Act (250 episodes), the Bill, `reset`, and a second process that ingests at the same time. The whole Act ran after the release (see "After the release").
 
 ### The gate
 
@@ -124,7 +150,7 @@ The gate builds, formats, and scans the driver project and the validation host, 
 Codex (`gpt-6-astra`, high effort) reviewed the driver, and then this report with the later code. Each brief asked it to refute the work.
 The first review gave 10 important findings, and the second gave 12. Plan 0008 has one row for each finding.
 21 of the 22 have a fix with a test or a probe. Two of those fixes leave a smaller case open: one uuid for nodes of two kinds, and the spaces at the end of a text. 1 finding has no fix: one uuid for two edges. "Costs and limits" lists the three for the maintainer.
-The second review recomputed each count of the first version of this report from the result files of the four runs. The fixes came after it, and no review read the final code.
+The second review recomputed each count of the first version of this report from the result files of the four runs. The fixes came after it. Two more reviews came after the release (see "After the release").
 
 ## The index wait
 
@@ -167,6 +193,7 @@ If the limit of the wait passes (30 seconds by default), the search fails with `
 9. The container. Microsoft supports the image only on x86-64. On an arm64 machine it runs under emulation.
 10. `InvariantGlobalization`. `Microsoft.Data.SqlClient` 8.0.0 throws in the invariant mode. A host of the driver must set the property to false. Each project of this repository sets it to true.
 11. Not stored: `episode_metadata` of an episode. The Neo4j read does not return it either.
+12. The memory of the word-form search. One `FREETEXTTABLE` query used 123 MB of server memory for a query of 100 words. An ingestion with that form ended with error 701 on a server with a memory target of 3.43 GB. The exact-term form does not have this cost, and it is the default after `0.1.0-preview.2`.
 
 ## The argument against the recommendation
 
@@ -230,8 +257,8 @@ Most tests use only the driver contract. The schema test, the lock test, and the
 
 1. Run the tests and the flow comparison on Azure SQL Database (task 8). It needs a subscription, an identity, and approved spend.
 2. Add a SQL Server service to `docker-compose.yml` and to CI, so that the gate runs the tests of the driver (debt T37).
-3. Decide the full-text design: the built-in search with the wait, or a keyword index in plain tables. Measure the wait on a native x86-64 host, and measure the ingestion of the whole Act.
-4. Decide the default search form. The two forms have about the same count of equal steps. The word-form search finds more, and the exact-term form matches as Lucene does and ranks with another formula.
+3. Decide the full-text design: the built-in search with the wait, or a keyword index in plain tables. Measure the wait on a native x86-64 host. The ingestion of the whole Act was measured after the release.
+4. Confirm or change the default search form. The lead made the exact-term form the default after the release, because of the memory use of the word-form search. The two forms have about the same count of equal steps. The word-form search finds more, and the exact-term form matches as Lucene does and ranks with another formula.
 5. Decide the points of "Open decisions".
 
 ## Open decisions for the maintainer

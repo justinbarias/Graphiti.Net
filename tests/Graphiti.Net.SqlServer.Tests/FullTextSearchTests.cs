@@ -130,7 +130,7 @@ public sealed class FullTextSearchTests(SqlServerFixture fixture) : SqlServerTes
     }
 
     [Fact]
-    public async Task The_exact_term_form_finds_only_the_words_of_the_query_and_the_default_form_adds_word_forms()
+    public async Task The_default_form_finds_only_the_words_of_the_query_and_the_free_text_form_adds_word_forms()
     {
         var group = NewGroup();
         var (one, many, other) = ($"{group}-one", $"{group}-many", $"{group}-other");
@@ -140,20 +140,31 @@ public sealed class FullTextSearchTests(SqlServerFixture fixture) : SqlServerTes
             null,
             cancellationToken: Ct);
 
-        // FREETEXTTABLE adds the word forms of each word of the query, so "shoes" also finds "shoe".
-        var forms = await Search.NodeFulltextSearchAsync(Driver, "shoes", NoFilter, [group], 10, Ct);
+        // The default form is the exact-term form: it finds only the words of the query.
+        Assert.True(Driver.Store.FullTextExactTerms);
+        Assert.Equal([many], (await Search.NodeFulltextSearchAsync(Driver, "shoes", NoFilter, [group], 10, Ct)).Select(n => n.Uuid));
+        Assert.Equal([one], (await Search.NodeFulltextSearchAsync(Driver, "shoe", NoFilter, [group], 10, Ct)).Select(n => n.Uuid));
+
+        // A driver of its own, so that the form holds for this test only. FREETEXTTABLE adds the word forms of each
+        // word of the query, so "shoes" also finds "shoe".
+        var free = new SqlServerDriver(Fixture.ConnectionString, SqlServerFixture.Dimensions);
+        free.Store.FullTextExactTerms = false;
+        var forms = await free.SearchInterface!.NodeFulltextSearchAsync(free, "shoes", NoFilter, [group], 10, Ct);
         Assert.Equal(new[] { many, one }.Order(), forms.Select(n => n.Uuid).Order());
 
-        // A driver of its own, so that the form holds for this test only.
-        var exact = new SqlServerDriver(Fixture.ConnectionString, SqlServerFixture.Dimensions);
-        exact.Store.FullTextExactTerms = true;
-        var search = exact.SearchInterface!;
-        Assert.Equal([many], (await search.NodeFulltextSearchAsync(exact, "shoes", NoFilter, [group], 10, Ct)).Select(n => n.Uuid));
-        Assert.Equal([one], (await search.NodeFulltextSearchAsync(exact, "shoe", NoFilter, [group], 10, Ct)).Select(n => n.Uuid));
-
         // The words of the query are joined with OR, and a quotation mark in the query is not a part of a word.
-        var either = await search.NodeFulltextSearchAsync(exact, "\"hat\" shoes ?!", NoFilter, [group], 10, Ct);
+        var either = await Search.NodeFulltextSearchAsync(Driver, "\"hat\" shoes ?!", NoFilter, [group], 10, Ct);
         Assert.Equal(new[] { many, other }.Order(), either.Select(n => n.Uuid).Order());
-        Assert.Empty(await search.NodeFulltextSearchAsync(exact, "\"\" ?!", NoFilter, [group], 10, Ct));
+        Assert.Empty(await Search.NodeFulltextSearchAsync(Driver, "\"\" ?!", NoFilter, [group], 10, Ct));
+
+        // A character between two words that the word breaker cuts at does not make a phrase of them: one of the
+        // words is enough, as in Lucene. A comma between two digits and a point inside a word do not cut.
+        async Task<List<string>> Found(string query) =>
+            (await Search.NodeFulltextSearchAsync(Driver, query, NoFilter, [group], 10, Ct)).Select(n => n.Uuid).Order().ToList();
+        Assert.Equal([other], await Found("hat/nothing"));
+        Assert.Equal(new[] { many, other }.Order(), await Found("(hat),shoes;nothing"));
+        Assert.Equal([other], await Found("nothing@hat"));
+        Assert.Empty(await Found("hat.nothing"));
+        Assert.Empty(await Found("1,000"));
     }
 }

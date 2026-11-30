@@ -37,8 +37,14 @@ internal static class SqlFlowRunner
 
         var driver = new SqlServerDriver(ConnectionString(), JudgeEmbedding.Dimension);
 
-        // GRAPHITI_SQLSERVER_FULLTEXT=exact selects the exact-term form of the full-text search (plan 0008, task 5).
-        driver.Store.FullTextExactTerms = Environment.GetEnvironmentVariable("GRAPHITI_SQLSERVER_FULLTEXT") == "exact";
+        // GRAPHITI_SQLSERVER_FULLTEXT selects the form of the full-text search (plan 0008, task 5): "exact" is the
+        // exact-term form, and "free" is the FREETEXTTABLE form. With no value, the default of the driver holds.
+        driver.Store.FullTextExactTerms = Environment.GetEnvironmentVariable("GRAPHITI_SQLSERVER_FULLTEXT") switch
+        {
+            "exact" => true,
+            "free" => false,
+            _ => driver.Store.FullTextExactTerms,
+        };
         await PrepareDatabaseAsync(driver, groups);
 
         List<object?> returns = [];

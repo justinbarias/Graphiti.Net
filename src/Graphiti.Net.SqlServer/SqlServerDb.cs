@@ -27,8 +27,6 @@ internal sealed class SqlServerDb(string connectionString)
     /// <summary>The first line of a statement that waits for a full-text index before its query.</summary>
     internal const string FullTextWaitMark = "/* wait for the full-text index */";
 
-    private const int DefaultCommandTimeoutSeconds = 30;
-
     /// <summary>Gets or sets the time limit of one command in seconds. Null keeps the default of the client.</summary>
     internal int? CommandTimeoutSeconds { get; set; }
 
@@ -158,7 +156,17 @@ internal sealed class SqlServerDb(string connectionString)
         }
     }
 
-    private SqlCommand Command(SqlConnection connection, SqlTransaction? transaction, string sql, IReadOnlyList<SqlParameter> parameters)
+    /// <summary>
+    /// The time limit in seconds of a statement that waits for the full-text index. The command has the time limit
+    /// of the connection string ("Command Timeout") or of <see cref="CommandTimeoutSeconds"/>, and the wait comes on
+    /// top of it. A time limit of 0 is no limit and stays 0. A sum above the largest value is the largest value.
+    /// </summary>
+    internal static int WithWait(int commandTimeout, int waitMilliseconds) =>
+        commandTimeout <= 0 || waitMilliseconds <= 0
+            ? commandTimeout
+            : (int)Math.Min(int.MaxValue, commandTimeout + (((long)waitMilliseconds + 999) / 1000));
+
+    internal SqlCommand Command(SqlConnection connection, SqlTransaction? transaction, string sql, IReadOnlyList<SqlParameter> parameters)
     {
         var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -168,10 +176,9 @@ internal sealed class SqlServerDb(string connectionString)
             command.CommandTimeout = seconds;
         }
 
-        if (sql.StartsWith(FullTextWaitMark, StringComparison.Ordinal) && command.CommandTimeout > 0)
+        if (sql.StartsWith(FullTextWaitMark, StringComparison.Ordinal))
         {
-            // A time limit of 0 is no limit.
-            command.CommandTimeout = checked((CommandTimeoutSeconds ?? DefaultCommandTimeoutSeconds) + ((FullTextWaitMilliseconds + 999) / 1000));
+            command.CommandTimeout = WithWait(command.CommandTimeout, FullTextWaitMilliseconds);
         }
 
         foreach (var parameter in parameters)
