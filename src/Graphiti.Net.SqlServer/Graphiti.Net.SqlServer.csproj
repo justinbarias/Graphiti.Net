@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Graphiti.SqlServer</RootNamespace>
+    <!-- Not a package yet. The maintainer decides the package name at the gate of plan 0008. -->
+    <IsPackable>false</IsPackable>
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <ProjectReference Include="../Graphiti.Net/Graphiti.Net.csproj" />
+    <!-- For compiling only, as in Graphiti.Net.Neo4j. -->
+    <ProjectReference Include="../Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Schema.sql" LogicalName="Graphiti.SqlServer.Schema.sql" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Graphiti.Net.SqlServer.Tests" />
+    <InternalsVisibleTo Include="Graphiti.Net.SqlServer.Validation" />
+  </ItemGroup>
+</Project>
