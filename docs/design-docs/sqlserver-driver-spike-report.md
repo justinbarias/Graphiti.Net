@@ -42,7 +42,7 @@ The 49 tests of the driver passed. No step of the four runs failed with `NotSupp
 
 The recommendation does not change. The finding adds one cost to the built-in full-text search: its word-form search is not usable for an ingestion on a small server. It also changes the search result for a caller: a query for "shoes" no longer finds "shoe", as in Neo4j.
 
-Still open on SQL Server: the Bill, `reset`, and Azure SQL Database (task 8). Not measured: a `FREETEXTTABLE` query with a limit on the count of words, and a server with more memory. During the last runs, 2 of 1,054 replies of the model to one prompt had no field, and the `ingest` command stopped. `--resume` continued. The driver has no part in that error, and its cause is not known.
+Still open on SQL Server: the Bill, `reset`, and Azure SQL Database (task 8). Not measured: a `FREETEXTTABLE` query with a limit on the count of words, and a server with more memory. During the last runs, 2 of 1,054 replies of the model to one prompt had no field, and the `ingest` command stopped. `--resume` continued. The driver has no part in that error. The schema of the call is not strict, so the model sometimes returns the wrong shape, and the run on Neo4j failed at the same rate (the quickstart README has the numbers).
 
 ## What the spike built
 
