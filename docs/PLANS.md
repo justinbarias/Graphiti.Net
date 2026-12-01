@@ -20,6 +20,7 @@ An execution plan is a file in `exec-plans/`. It holds scope, tasks, acceptance 
 | [0006 PostgreSQL driver spike](exec-plans/active/0006-postgresql-driver-spike.md) | None. Milestone M6. | 0005 (M1), and the gate of 0008 |
 | [0008 SQL Server driver spike](exec-plans/active/0008-sqlserver-driver-spike.md) | None. Milestone M6. The first relational target. | 0005 (M1) |
 | [0007 LongMemEval validation tier](exec-plans/active/0007-longmemeval-validation.md) | None. A test tier for answer quality. | None for the first run. Task 8 waits for 0005 task 11. |
+| [0009 Quickstart memory tools](exec-plans/active/0009-quickstart-memory-tools.md) | None. The example. | None |
 
 ## Completed
 
