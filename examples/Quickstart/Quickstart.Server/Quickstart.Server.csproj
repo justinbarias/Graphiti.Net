@@ -19,5 +19,6 @@
     <ProjectReference Include="../../../src/Graphiti.Net.SqlServer/Graphiti.Net.SqlServer.csproj" />
     <!-- The package form of Graphiti.Net carries this assembly. A project reference does not pass it on. -->
     <ProjectReference Include="../../../src/Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" />
+    <InternalsVisibleTo Include="Quickstart.Tests" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 using Quickstart;
 
-// The commands: split, ingest, reset, and serve (the default).
+// The commands: split, ingest, reset, reset-notes, and serve (the default).
 //   dotnet run --project examples/Quickstart/Quickstart.Server -- ingest --file <docx> [--bill <docx>] [--items 2:13] [--limit N] [--sections 6,13,88] [--resume] [--window N]
 //   dotnet run --project examples/Quickstart/Quickstart.Server -- serve
 var command = args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal) ? args[0] : "serve";
@@ -56,11 +56,14 @@ try
         case "reset":
             await Commands.ResetAsync(Settings.Load());
             break;
+        case "reset-notes":
+            await Commands.ResetNotesAsync(Settings.Load());
+            break;
         case "serve":
             await Server.RunAsync(Settings.Load(), rest);
             break;
         default:
-            Console.Error.WriteLine($"Unknown command '{command}'. Use split, ingest, reset, or serve.");
+            Console.Error.WriteLine($"Unknown command '{command}'. Use split, ingest, reset, reset-notes, or serve.");
             return 2;
     }
 
