@@ -17,6 +17,7 @@ internal sealed record Settings(
     string ChatModel,
     string EmbeddingModel,
     string GroupId,
+    string NotesGroupId,
     DateOnly BillAssentDate,
     bool BillAssentIsPlaceholder,
     string RepositoryRoot)
@@ -25,6 +26,31 @@ internal sealed record Settings(
     public string DataDirectory => Path.Combine(RepositoryRoot, "examples", "Quickstart", "data");
 
     /// <summary>Gets the path of the sections file of this group: one file for each group id.</summary>
+    /// <summary>
+    /// Stops if a group id is not a plain name, or if the two groups are the same group. A group id has letters, digits,
+    /// hyphens, and underscores only, which is the rule of Graphiti for a write. The check also holds for a read and a
+    /// delete: SQL Server takes two names that differ only in case or in spaces at the end as equal, so a reset of
+    /// such a notes group deletes the law.
+    /// </summary>
+    /// <param name="groupId">The group of the law.</param>
+    /// <param name="notesGroupId">The group of the notes.</param>
+    public static void ValidateGroups(string groupId, string notesGroupId)
+    {
+        foreach (var (variable, value) in new[] { ("QUICKSTART_GROUP_ID", groupId), ("QUICKSTART_NOTES_GROUP_ID", notesGroupId) })
+        {
+            if (value.Length == 0 || !value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+            {
+                throw new QuickstartException($"The variable {variable} must have letters, digits, hyphens, and underscores only.");
+            }
+        }
+
+        if (string.Equals(groupId, notesGroupId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new QuickstartException(
+                "The variables QUICKSTART_GROUP_ID and QUICKSTART_NOTES_GROUP_ID must have different values, because the notes need a group of their own.");
+        }
+    }
+
     public string SectionsFile => Path.Combine(DataDirectory, $"sections.{SafeGroupName(GroupId)}.json");
 
     /// <summary>The value of GRAPH_PROVIDER for Neo4j. It is the default.</summary>
@@ -41,7 +67,7 @@ internal sealed record Settings(
     /// <returns>True.</returns>
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
-        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"GraphProvider = {GraphProvider}, Neo4jUri = {Neo4jUri}, ChatModel = {ChatModel}, EmbeddingModel = {EmbeddingModel}, GroupId = {GroupId}");
+        builder.Append(System.Globalization.CultureInfo.InvariantCulture, $"GraphProvider = {GraphProvider}, Neo4jUri = {Neo4jUri}, ChatModel = {ChatModel}, EmbeddingModel = {EmbeddingModel}, GroupId = {GroupId}, NotesGroupId = {NotesGroupId}");
         return true;
     }
 
@@ -49,8 +75,8 @@ internal sealed record Settings(
         new([.. groupId.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_')]);
 
     /// <summary>
-    /// Loads the settings. It throws one clear sentence if the OpenAI key is missing, or if the settings of the graph
-    /// provider are wrong.
+    /// Loads the settings. It throws one clear sentence if the OpenAI key is missing, if the settings of the graph
+    /// provider are wrong, or if the notes group is the group of the Act.
     /// </summary>
     /// <returns>The settings.</returns>
     public static Settings Load()
@@ -73,6 +99,11 @@ internal sealed record Settings(
             throw new QuickstartException("The variable GRAPH_PROVIDER must be neo4j or sqlserver.");
         }
 
+        // The notes must not merge with the facts of the Act, and a reset of the notes must not touch the Act.
+        var groupId = Get("QUICKSTART_GROUP_ID", "online-safety-act-2021");
+        var notesGroupId = Get("QUICKSTART_NOTES_GROUP_ID", "online-safety-notes");
+        ValidateGroups(groupId, notesGroupId);
+
         return new Settings(
             key,
             Get("NEO4J_URI", "bolt://localhost:7687"),
@@ -84,7 +115,8 @@ internal sealed record Settings(
                 : null,
             Get("QUICKSTART_CHAT_MODEL", "gpt-6-luna"),
             Get("QUICKSTART_EMBEDDING_MODEL", "text-embedding-3-small"),
-            Get("QUICKSTART_GROUP_ID", "online-safety-act-2021"),
+            groupId,
+            notesGroupId,
             ParseDate(BillAssentVariable, Get(BillAssentVariable, BillAssentPlaceholder)),
             Get(BillAssentVariable, string.Empty).Length == 0,
             root);

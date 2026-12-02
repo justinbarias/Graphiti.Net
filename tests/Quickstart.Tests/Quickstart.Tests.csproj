@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RootNamespace>Quickstart.Tests</RootNamespace>
+    <!-- The server references Microsoft.Data.SqlClient, which does not run in the invariant globalization mode. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Neo4j.Driver" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <!-- The tests host the AG-UI server of the example in process. It is a shared framework of the SDK, not a package. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Include="Xunit" />
+    <ProjectReference Include="../../examples/Quickstart/Quickstart.Server/Quickstart.Server.csproj" />
+    <!-- The support code of the end-to-end tests: the scripted model and embedder at the network boundary, and the shared
+         Neo4j with one group id for each scope. -->
+    <Compile Include="..\Graphiti.Net.E2E.Tests\GraphitiFakes.cs" Link="Support\GraphitiFakes.cs" />
+    <Compile Include="..\Graphiti.Net.E2E.Tests\GraphitiScope.cs" Link="Support\GraphitiScope.cs" />
+    <Compile Include="..\Graphiti.Net.E2E.Tests\Neo4jSidecar.cs" Link="Support\Neo4jSidecar.cs" />
+  </ItemGroup>
+</Project>

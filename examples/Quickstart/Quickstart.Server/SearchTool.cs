@@ -1,7 +1,6 @@
 namespace Quickstart;
 
 using System.ComponentModel;
-using System.Globalization;
 using System.Text.Json;
 using Graphiti;
 
@@ -17,7 +16,6 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
     private const int SectionCount = 6;
     private const int FactSections = 4;
     private const int SectionMaximum = 12;
-    private const int RefLength = 8;
     private const int SectionTextLimit = 2000;
 
     private readonly Dictionary<string, ProvisionRef> _sections = Commands.ReadSections(settings)
@@ -40,7 +38,7 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
         var found = await graphiti.AdvancedSearchAsync(
             query, config, new AdvancedSearchOptions { GroupIds = [settings.GroupId] }, cancellationToken);
         var edges = found.Edges;
-        var entities = await ReadEntitiesAsync(edges, cancellationToken);
+        var entities = await GraphText.ReadEntitiesAsync(graphiti, edges, cancellationToken);
 
         // The first sources state the fact. A repeal adds its episode at the end of the list, so the last source stays in the
         // result: it is the reason for the end date.
@@ -78,39 +76,18 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
             {
                 uuid = edge.Uuid,
                 name = edge.Name,
-                source = Entity(entities, edge.SourceNodeUuid),
-                target = Entity(entities, edge.TargetNodeUuid),
+                source = GraphText.Entity(entities, edge.SourceNodeUuid),
+                target = GraphText.Entity(entities, edge.TargetNodeUuid),
                 fact = edge.Fact,
                 attributes = edge.Attributes.Where(a => a.Value is not null).ToDictionary(a => a.Key, a => a.Value),
-                valid_at = Date(edge.ValidAt),
-                invalid_at = Date(edge.InvalidAt),
+                valid_at = GraphText.Date(edge.ValidAt),
+                invalid_at = GraphText.Date(edge.InvalidAt),
                 sources,
             });
         }
 
         return JsonSerializer.Serialize(new { query, count = facts.Count, facts, sections });
     }
-
-    // One read of the graph for the entities at the two ends of the facts.
-    private async Task<Dictionary<string, EntityNode>> ReadEntitiesAsync(IReadOnlyList<EntityEdge> edges, CancellationToken cancellationToken)
-    {
-        var uuids = edges.SelectMany(e => new[] { e.SourceNodeUuid, e.TargetNodeUuid }).Distinct(StringComparer.Ordinal).ToList();
-        return uuids.Count == 0
-            ? new Dictionary<string, EntityNode>(StringComparer.Ordinal)
-            : (await graphiti.Nodes.Entity.GetByUuidsAsync(uuids, cancellationToken)).ToDictionary(n => n.Uuid, StringComparer.Ordinal);
-    }
-
-    private static object Entity(Dictionary<string, EntityNode> entities, string uuid) =>
-        entities.TryGetValue(uuid, out var node)
-            ? new { uuid, name = node.Name, labels = node.Labels.Where(l => l != "Entity").ToList() }
-            : new { uuid, name = "unknown", labels = new List<string>() };
-
-    // The reference id of a section. One section can be several episodes (section 5 of the Act is five), so the section id
-    // is not unique, and the reference comes from the uuid of the episode: its first eight hexadecimal digits. They are
-    // random or a hash, so two episodes of this graph do not share them. The uuid is stored in the graph, so the reference
-    // is the same in each search and after a restart. Eight characters are short enough for the model to copy. The page
-    // reads the same form (web/app/citations.ts).
-    private static string Ref(string episodeUuid) => episodeUuid.Replace("-", string.Empty, StringComparison.Ordinal)[..RefLength].ToLowerInvariant();
 
     // The graph stores the content of each episode, so the text of a section is read from the graph. The order of the
     // result is the order of the uuids.
@@ -133,7 +110,7 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
             var (sectionId, chain) = _sections.TryGetValue(uuid, out var reference)
                 ? (reference.SectionId, reference.Chain)
                 : (episode.Name, episode.SourceDescription);
-            sections.Add(uuid, new { @ref = Ref(uuid), section_id = sectionId, chain, text = Cut(episode.Content) });
+            sections.Add(uuid, new { @ref = GraphText.Ref(uuid), section_id = sectionId, chain, text = Cut(episode.Content) });
         }
 
         return sections;
@@ -153,7 +130,7 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
     // A source has a reference only if the text of its section is in the result. The answer cites no other source.
     private async Task<object> DescribeAsync(string episodeUuid, bool hasText, CancellationToken cancellationToken)
     {
-        var reference = hasText ? Ref(episodeUuid) : null;
+        var reference = hasText ? GraphText.Ref(episodeUuid) : null;
         if (_sections.TryGetValue(episodeUuid, out var provision))
         {
             return new { @ref = reference, section_id = provision.SectionId, chain = provision.Chain };
@@ -165,7 +142,4 @@ internal sealed class SearchTool(IGraphiti graphiti, Settings settings)
             ? new { @ref = reference, section_id = episodes[0].Name, chain = episodes[0].SourceDescription }
             : new { @ref = reference, section_id = "unknown", chain = "unknown" };
     }
-
-    private static string? Date(DateTimeOffset? value) =>
-        value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

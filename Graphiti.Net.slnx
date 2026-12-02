@@ -14,5 +14,6 @@
     <Project Path="tests/Graphiti.Net.Property.Tests/Graphiti.Net.Property.Tests.csproj" />
     <Project Path="tests/Graphiti.Net.SqlServer.Validation/Graphiti.Net.SqlServer.Validation.csproj" />
     <Project Path="tests/Port.Evaluation/Port.Evaluation.csproj" />
+    <Project Path="tests/Quickstart.Tests/Quickstart.Tests.csproj" />
   </Folder>
 </Solution>

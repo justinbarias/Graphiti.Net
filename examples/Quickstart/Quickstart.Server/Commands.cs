@@ -6,7 +6,7 @@ using Graphiti;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-/// <summary>The commands <c>split</c>, <c>ingest</c>, and <c>reset</c>.</summary>
+/// <summary>The commands <c>split</c>, <c>ingest</c>, <c>reset</c>, and <c>reset-notes</c>.</summary>
 internal static class Commands
 {
     private const int DefaultWindow = 3;
@@ -416,9 +416,24 @@ internal static class Commands
     /// <summary>Deletes the data of the group of the example, and nothing else. It asks for the word yes.</summary>
     /// <param name="settings">The settings.</param>
     /// <returns>A task that ends when the data is deleted.</returns>
-    public static async Task ResetAsync(Settings settings)
+    public static Task ResetAsync(Settings settings) =>
+        ResetGroupAsync(settings, settings.GroupId, () =>
+        {
+            if (File.Exists(settings.SectionsFile))
+            {
+                File.Delete(settings.SectionsFile);
+            }
+        });
+
+    /// <summary>Deletes the notes group, and nothing else. It asks for the word yes.</summary>
+    /// <param name="settings">The settings.</param>
+    /// <returns>A task that ends when the notes are deleted.</returns>
+    public static Task ResetNotesAsync(Settings settings) => ResetGroupAsync(settings, settings.NotesGroupId, () => { });
+
+    // Asks for the word yes, deletes the group, runs the cleanup of the command, and prints the counts.
+    private static async Task ResetGroupAsync(Settings settings, string groupId, Action cleanup)
     {
-        Console.Write($"This deletes all episodes, entities, and facts of the group '{settings.GroupId}'. Type yes to continue: ");
+        Console.Write($"This deletes all episodes, entities, and facts of the group '{groupId}'. Type yes to continue: ");
         if (!string.Equals(Console.ReadLine()?.Trim(), "yes", StringComparison.Ordinal))
         {
             Console.WriteLine("Nothing was deleted.");
@@ -427,13 +442,25 @@ internal static class Commands
 
         await using var provider = BuildProvider(settings, null);
         var graphiti = provider.GetRequiredService<IGraphiti>();
+        var stopwatch = Stopwatch.StartNew();
+        var (count, entityCount) = await DeleteGroupAsync(graphiti, groupId);
+        cleanup();
+        Console.WriteLine($"Done. {count} episodes and {entityCount} entities removed in {stopwatch.Elapsed:hh\\:mm\\:ss}.");
+        PrintUsage(graphiti);
+    }
+
+    /// <summary>Deletes each episode and each entity of one group, with the edges of these nodes.</summary>
+    /// <param name="graphiti">The graph.</param>
+    /// <param name="groupId">The group id.</param>
+    /// <returns>The counts of the deleted episodes and entities.</returns>
+    public static async Task<(int Episodes, int Entities)> DeleteGroupAsync(IGraphiti graphiti, string groupId)
+    {
         // The batch delete of a group (DeleteByGroupIdAsync) fails on Neo4j (GAPS U1). RemoveEpisodeAsync works, but it
         // asks the model to rebuild the summaries of the entities that stay, and it took about 5 minutes for one episode of
         // the full graph. So the command deletes each node with DeleteAsync, which also deletes the edges of the node.
         // It makes no model call and touches only nodes that it read for this group id.
-        var stopwatch = Stopwatch.StartNew();
         var count = 0;
-        var episodes = await graphiti.Nodes.Episode.GetByGroupIdsAsync([settings.GroupId]);
+        var episodes = await graphiti.Nodes.Episode.GetByGroupIdsAsync([groupId]);
         foreach (var episode in episodes)
         {
             await graphiti.Nodes.Episode.DeleteAsync(episode);
@@ -443,7 +470,7 @@ internal static class Commands
         var entityCount = 0;
         while (true)
         {
-            var page = await graphiti.Nodes.Entity.GetByGroupIdsAsync([settings.GroupId], 100);
+            var page = await graphiti.Nodes.Entity.GetByGroupIdsAsync([groupId], 100);
             if (page.Count == 0)
             {
                 break;
@@ -456,13 +483,7 @@ internal static class Commands
             }
         }
 
-        if (File.Exists(settings.SectionsFile))
-        {
-            File.Delete(settings.SectionsFile);
-        }
-
-        Console.WriteLine($"Done. {count} episodes and {entityCount} entities removed in {stopwatch.Elapsed:hh\\:mm\\:ss}.");
-        PrintUsage(graphiti);
+        return (count, entityCount);
     }
 
     /// <summary>Reads sections.json.</summary>
