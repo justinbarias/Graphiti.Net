@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-This file holds the product facts of the web page of the interactive quickstart. It does not describe the repository. The maintainer confirmed these facts on 2026-11-28.
+This file holds the product facts of the web page of the interactive quickstart. It does not describe the repository. The maintainer confirmed these facts on 2026-11-28. The facts about the notes follow plan 0009 of 2026-12-02.
 
 ## Platform
 
@@ -25,12 +25,14 @@ Each fact in the graph has a time range and a source. The page shows the result 
 ## Operating Context
 
 - The page runs on the loopback address of the developer. It is not on a network.
-- A .NET server holds the agent and its one tool, `search_legislation(query)`. The page gets AG-UI events from it through the CopilotKit runtime route.
+- A .NET server holds the agent and its three tools: `search_legislation(query)`, `search_notes(query)`, and `remember(form, content)`. The page gets AG-UI events from it through the CopilotKit runtime route.
+- The agent keeps notes on the case of the reader in a graph group of their own. The server stops before each write, and the reader answers with Save or Cancel on the page (plan 0009, 2026-12-02).
 - The data is one Act: 250 episodes (one for each section), 383 entities, and 606 facts in the last full ingestion.
 
 ## Capabilities and Constraints
 
 - The page shows each tool call and its result as the AG-UI events arrive: the start, the arguments, and the result.
+- A note shows on the page exactly as the graph stores it, before the write and after it. After the write, the page shows the entities and the facts that Graphiti.Net extracted.
 - A result holds facts and section texts. Each fact has a source entity, a target entity, a relation name, a valid-from date, an optional invalid-from date, and the sections that state it.
 - The page sends no telemetry and uses no CopilotKit cloud key.
 - The page loads nothing from another host. It has no web fonts from a font service.

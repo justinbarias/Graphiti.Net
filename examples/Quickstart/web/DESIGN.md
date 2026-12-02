@@ -126,6 +126,30 @@ components:
   tool-call-row-selected:
     backgroundColor: "{colors.ground}"
     textColor: "{colors.ink}"
+  note-row:
+    backgroundColor: "{colors.rail-2}"
+    textColor: "{colors.rail-ink}"
+    rounded: "{rounded.conversation}"
+    padding: "10px 14px 10px 38px"
+  note-speaker:
+    backgroundColor: "{colors.rail-3}"
+    textColor: "{colors.rail-ink}"
+    rounded: "{rounded.footnote}"
+  note-save:
+    backgroundColor: "{colors.rail-ink}"
+    textColor: "{colors.rail}"
+    rounded: "{rounded.capsule}"
+    padding: "7px 20px"
+  note-cancel:
+    textColor: "{colors.rail-ink}"
+    rounded: "{rounded.capsule}"
+    padding: "7px 20px"
+  note-proposal:
+    backgroundColor: "{colors.sheet}"
+    rounded: "{rounded.control}"
+    padding: "10px 14px 12px"
+  entity-list:
+    typography: "{typography.data}"
   footnote:
     backgroundColor: "{colors.rail-3}"
     textColor: "{colors.rail-ink}"
@@ -191,8 +215,9 @@ components:
 The page pairs a blue conversation rail with a light result area. Lines connect entities and carry the colors of their source sections.
 Dates, rules, and compact rows organize the result. The graph, ruler, table, and section texts share one focus state.
 
-This record describes the current source in [globals.css](app/globals.css), [page.tsx](app/page.tsx), [inspector.tsx](app/inspector.tsx), [answer.tsx](app/answer.tsx), [graph.tsx](app/graph.tsx), and [tool-call.tsx](app/tool-call.tsx).
-[store.tsx](app/store.tsx), [result.ts](app/result.ts), and [citations.ts](app/citations.ts) define selection, section order, graph data, and footnotes.
+This record describes the current source in [globals.css](app/globals.css), [page.tsx](app/page.tsx), [inspector.tsx](app/inspector.tsx), [answer.tsx](app/answer.tsx), [graph.tsx](app/graph.tsx), [tool-call.tsx](app/tool-call.tsx), and [note-row.tsx](app/note-row.tsx).
+[store.tsx](app/store.tsx), [result.ts](app/result.ts), and [citations.ts](app/citations.ts) define selection, section order, graph data, note states, and footnotes.
+[providers.tsx](app/providers.tsx) holds the display name of the reader.
 [PRODUCT.md](PRODUCT.md) supplies the product context. This record covers this page only.
 
 **Key Characteristics:**
@@ -250,6 +275,10 @@ Section order comes from the result. First sources come first, then other source
 Each fact takes the color of its first source. A fact without a source uses the `unknown` entry.
 The key, graph, detail, ruler, table, and section marks share that assignment.
 The empty-state lines illustrate source colors. Their solid and dashed shapes explain validity.
+
+**The Note Source Rule.** In a result of the tools `search_notes` and `remember`, a note takes the place of a section.
+Each note has one line color in that result. The name of a note is its date and its reference, for example `Note of 2026-12-01 (1370a90a)`.
+A saved note can end a fact of an earlier note. That fact keeps the earlier note as its source, with the name `Earlier note` and the reference.
 
 The code repeats the palette after ten sections. This limit permits color collisions and does not establish a rule for new surfaces.
 Section names remain necessary because color alone does not identify every source.
@@ -402,6 +431,23 @@ The marker blinks during a running call. Selection fills it with ink.
 The row reports argument arrival, search progress, result counts, or an unreadable result.
 A new call selects itself. A change of call clears hover and the pinned selection.
 
+### Note row
+
+A call of the tool `remember` stops before the write, and the row asks the reader. The row has the shape of a tool call row, and it is not a button.
+Its stop marker is hollow and does not blink, because the page waits for the reader and not for the server.
+Under the tool name, a label in secondary rail ink says whose words the note holds. Then the row shows the note as the graph will store it.
+The words use the body size and a `1.6` line height, between two thin `rail-rule` rules. A long note scrolls inside the row, to at most `38dvh` or `20em`.
+For a note of the form `message`, the speaker is a field in front of the words. The field uses `rail-3`, weight 600, a bottom rule, and the width of its text.
+Its start value is `User`. The browser keeps the name, and a hint under the words says so. A name that the server does not accept gets a hint that the note will say `User`.
+Two capsule buttons follow: Save in rail ink over rail blue, and Cancel with a `rail-rule` border. A hover changes the color or the border only.
+The row has a `40px` bottom margin, so the fade above the input does not lie over the buttons.
+While a row waits, the input takes no text and has `0.45` opacity, and the example questions leave.
+
+After the answer of the reader, the row is a tool call row as each other, and the focus moves to it.
+Its state text is `The write runs`, the counts of entities and facts, `Declined`, or `Not saved`.
+A declined or failed row has a dotted stop marker and one more line with the reason, in secondary ink.
+A status region announces each state to a screen reader.
+
 ### Event list
 
 Four event entries show the start, arguments, end, and result of the selected call.
@@ -412,7 +458,7 @@ Completed event names use ink and weight 600. The list wraps across lines.
 ### Call buttons
 
 The result area shows call navigation only after the conversation has two calls.
-Buttons show numbered searches and expose their queries as titles. The row wraps.
+Buttons show numbered calls and expose their queries as titles. The row wraps. A button names its tool: `Search`, `Notes search`, or `Note`.
 The selected button uses ink fill and ground text. Other buttons retain an ink border and transparent background.
 The stylesheet adds no distinct hover fill to these buttons. They use the shared focus outline.
 
@@ -515,6 +561,12 @@ Before the first call, the result area shows a short guide to entities, facts, a
 During argument arrival or search progress, a heading and event list explain the state.
 The graph placeholder stays `470px` high. Vertical stripes repeat every `60px`, with a `1px` rule after `59px` of sheet.
 
+A result of the notes says so in its heading: `from your notes` for a search, and `from one note` for a saved note.
+The time axis of a notes result starts at the first date of a fact, and not at the assent of the Act.
+A saved note also shows its entities in a list with a `2px` ink rule above it. Each row has the name and the type of the entity, with thin rules between the rows.
+Before the answer of the reader and during the write, the result area shows the words of the note in a sheet box with a rule border, and the graph placeholder.
+A declined or failed note shows its reason under the heading, and no placeholder.
+
 A valid result shows counts and the query. A result with no facts shows a message instead of the graph, detail, ruler, key, and table.
 Available section texts still appear. An unreadable result shows its raw text beneath an error heading and the event list.
 No source color marks an error.
@@ -531,6 +583,7 @@ These blocks scroll and wrap long text. The raw disclosure has a `36px` top marg
 - Do preserve source names, dates, and full fact sentences.
 - Do keep the page breakpoint separate from the graph width threshold.
 - Do retain the Act attribution and license link.
+- Do show a note exactly as the graph stores it, before and after the write.
 
 ### Do Not
 
@@ -538,3 +591,4 @@ These blocks scroll and wrap long text. The raw disclosure has a `36px` top marg
 - Do not hide unrelated facts during shared focus.
 - Do not add shadows to these flat custom surfaces.
 - Do not treat palette reuse after ten sections as a unique source key.
+- Do not write a note without the answer of the reader, and do not mark a write state with a source color.

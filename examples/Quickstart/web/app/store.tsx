@@ -1,16 +1,35 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
-import { linesOf, parseResult, type Section } from "./result";
+import { linesOf, parseResult, type Section, type ToolName } from "./result";
 
-/** One call of the tool search_legislation, as the AG-UI events of the agent show it so far. */
+/** One call of a tool of the agent, as the AG-UI events of the agent show it so far. */
 export type ToolCall = {
   id: string;
+  tool: ToolName;
   /** inProgress: the call started and its arguments arrive. executing: the arguments are complete. complete: the result arrived. */
   status: "inProgress" | "executing" | "complete";
+  /** The query of a search, or the words of a note. */
   query: string;
+  /** Only for remember: message or text. */
+  form?: string;
   result: string | undefined;
 };
+
+/** A write that waits for the reader: the two answers that resume the run of the agent. */
+export type Pending = { save: () => void; cancel: () => void };
+
+/** The answer of the reader to a write. */
+export type Decision = "save" | "cancel";
+
+/**
+ * The state of a call of remember. writing: the arguments arrive, or the run stopped with no question. waits: the page
+ * asks the reader. saving: the reader said Save, and the write runs. saved, declined, failed: the end states.
+ */
+export type NoteState = "writing" | "waits" | "saving" | "saved" | "declined" | "failed";
+
+/** The text of a write that the reader approved and that ended with no result and no error. */
+export const NoResultText = "The server gave no result for this write, so the page does not know that the note is saved. Ask the agent to search your notes.";
 
 /** The AG-UI events of a tool call that the page received so far. */
 export type CallEvents = { start: boolean; args: boolean; end: boolean; result: boolean };
@@ -41,6 +60,18 @@ type Store = {
   pinned: Focus;
   setHover: (focus: Focus) => void;
   togglePin: (focus: Focus) => void;
+  /** The writes that wait for the reader, by the id of their tool call. */
+  pending: Record<string, Pending>;
+  decisions: Record<string, Decision>;
+  /** The result text of each call from the event TOOL_CALL_RESULT of the server. */
+  results: Record<string, string>;
+  /** The error text of each write whose run failed. */
+  failures: Record<string, string>;
+  offer: (id: string, pending: Pending | null) => void;
+  decide: (id: string, decision: Decision) => void;
+  keep: (id: string, text: string) => void;
+  fail: (message: string) => void;
+  settle: () => void;
 };
 
 const StoreContext = createContext<Store | null>(null);
@@ -52,6 +83,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [pinned, setPinned] = useState<Focus>(null);
   const [events, setEvents] = useState<Record<string, CallEvents>>({});
 
+  const [pending, setPending] = useState<Record<string, Pending>>({});
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  const [results, setResults] = useState<Record<string, string>>({});
+  const [failures, setFailures] = useState<Record<string, string>>({});
+  // The same values for the callbacks of the agent, which do not render.
+  const pendingNow = useRef(pending);
+  const decisionsNow = useRef(decisions);
+  const resultsNow = useRef(results);
+  pendingNow.current = pending;
+  decisionsNow.current = decisions;
+  resultsNow.current = results;
+
   const [cited, setCited] = useState<Cited | null>(null);
   // The footnote link that the reader used, so that the section text can lead back to it.
   const origin = useRef<HTMLElement | null>(null);
@@ -60,7 +103,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const index = new Map<string, Citation>();
     // Two sections with the same reference: the page cannot know which one an answer cites, so it makes no link.
     const ambiguous = new Set<string>();
-    for (const call of calls) {
+    // An answer cites only the law. A note has no footnote.
+    for (const call of calls.filter((c) => c.tool === "search_legislation")) {
       const result = call.status === "complete" ? parseResult(call.result) : null;
       for (const section of result?.sections ?? []) {
         const known = index.get(section.ref);
@@ -104,7 +148,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const old = before[at];
-      if (old.status === call.status && old.query === call.query && old.result === call.result) {
+      if (old.status === call.status && old.query === call.query && old.result === call.result && old.form === call.form) {
         return before;
       }
 
@@ -147,6 +191,54 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const offer = useCallback((id: string, next: Pending | null) => {
+    setPending((before) => {
+      if (next) {
+        return { ...before, [id]: next };
+      }
+
+      if (!(id in before)) {
+        return before;
+      }
+
+      const { [id]: _gone, ...rest } = before;
+      return rest;
+    });
+  }, []);
+
+  const decide = useCallback((id: string, decision: Decision) => {
+    const answer = pendingNow.current[id];
+    if (!answer || decisionsNow.current[id]) {
+      return;
+    }
+
+    decisionsNow.current = { ...decisionsNow.current, [id]: decision };
+    setDecisions((before) => ({ ...before, [id]: decision }));
+    if (decision === "save") {
+      answer.save();
+    } else {
+      answer.cancel();
+    }
+  }, []);
+
+  const keep = useCallback((id: string, text: string) => {
+    // The callbacks of the agent read this value before the next render, so it changes here too.
+    resultsNow.current = { ...resultsNow.current, [id]: text };
+    setResults((before) => (before[id] === text ? before : { ...before, [id]: text }));
+  }, []);
+
+  // A run of the agent failed. Each write that the reader approved and that has no result failed with it.
+  const fail = useCallback((message: string) => {
+    const open = Object.keys(decisionsNow.current).filter((id) => decisionsNow.current[id] === "save" && resultsNow.current[id] === undefined);
+    if (open.length > 0) {
+      setFailures((before) => ({ ...Object.fromEntries(open.map((id) => [id, message])), ...before }));
+    }
+  }, []);
+
+  // A run ended. An approved write with no result and no error then has an unknown end: the page does not know that
+  // the note is in the graph. The row says so, and it does not stay in the state of a running write.
+  const settle = useCallback(() => fail(NoResultText), [fail]);
+
   const togglePin = useCallback((focus: Focus) => {
     // Another selection of the reader replaces the footnote.
     setCited(null);
@@ -154,8 +246,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const store = useMemo(
-    () => ({ citations, cited, cite, backToAnswer, calls, selectedId, events, report, mark, select, hover, pinned, setHover, togglePin }),
-    [citations, cited, cite, backToAnswer, calls, selectedId, events, report, mark, select, hover, pinned, togglePin],
+    () => ({
+      citations, cited, cite, backToAnswer, calls, selectedId, events, report, mark, select, hover, pinned, setHover, togglePin,
+      pending, decisions, results, failures, offer, decide, keep, fail, settle,
+    }),
+    [
+      citations, cited, cite, backToAnswer, calls, selectedId, events, report, mark, select, hover, pinned, togglePin,
+      pending, decisions, results, failures, offer, decide, keep, fail, settle,
+    ],
   );
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }
@@ -178,4 +276,27 @@ export function eventsOf(events: Record<string, CallEvents>, call: ToolCall): Ca
   const result = seen.result || call.status === "complete";
   const end = result || seen.end || call.status === "executing";
   return { start: true, args: end || seen.args || call.query !== "", end, result };
+}
+
+/** The state of a call of remember, from the answer of the reader and the events of the server. */
+export function noteStateOf(store: Pick<Store, "pending" | "decisions" | "results" | "failures">, id: string): NoteState {
+  if (store.decisions[id] === "cancel") {
+    return "declined";
+  }
+
+  if (store.failures[id] !== undefined) {
+    return "failed";
+  }
+
+  const text = store.results[id];
+  if (text !== undefined) {
+    // A result that is not a note is an error text of the server: the write was refused, or it failed.
+    return parseResult(text, "remember") ? "saved" : "failed";
+  }
+
+  if (store.decisions[id] === "save") {
+    return "saving";
+  }
+
+  return store.pending[id] ? "waits" : "writing";
 }

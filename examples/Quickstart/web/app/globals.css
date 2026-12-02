@@ -225,6 +225,138 @@ pre {
   overflow-wrap: anywhere;
 }
 
+/* The last line of a call of remember that did not save: the reason, in words. */
+.call-end {
+  color: var(--rail-ink-2);
+}
+
+.call[aria-pressed="true"] .call-end {
+  color: var(--ink-2);
+}
+
+/* A write that did not happen has a dotted stop. The shape and the words carry the state, and no colour does. */
+.call[data-status="declined"]::before,
+.call[data-status="failed"]::before {
+  border-style: dotted;
+}
+
+/* A text for a screen reader only. */
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A note that waits for the answer of the reader. It is a call that stands at its stop: the same row, with the words
+   of the note as the graph will store them, and the two answers. The stop does not blink, because the page waits for
+   the reader and not for the server. */
+.call.memo {
+  gap: 6px;
+  /* The fade above the input must not lie over the two answers. */
+  margin-bottom: 40px;
+  cursor: default;
+}
+
+.call.memo:hover {
+  background: var(--rail-2);
+}
+
+.memo-kind,
+.memo-hint {
+  font-size: 0.8rem;
+  color: var(--rail-ink-2);
+}
+
+.memo-words {
+  max-height: min(38dvh, 20em);
+  overflow-y: auto;
+  padding: 8px 0;
+  border-block: 1px solid var(--rail-rule);
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-color: var(--rail-rule) var(--rail-2);
+}
+
+.memo-words:focus-visible,
+.memo-speaker:focus-visible,
+.memo-actions button:focus-visible {
+  outline-color: var(--rail-ink);
+}
+
+/* The speaker of the note is a field inside the words, at the place where the graph stores the name. */
+.memo-speaker {
+  field-sizing: content;
+  min-width: 6ch;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 1px solid var(--rail-ink-2);
+  border-radius: 9px 9px 0 0;
+  background: var(--rail-3);
+  color: var(--rail-ink);
+  caret-color: var(--rail-ink);
+  font: inherit;
+  font-weight: 600;
+}
+
+.memo-speaker::placeholder {
+  color: var(--rail-ink-2);
+  font-weight: 400;
+}
+
+.memo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.memo-actions button {
+  min-width: 88px;
+  padding: 7px 20px;
+  border: 1px solid var(--rail-ink);
+  border-radius: 26px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--step), color var(--step), border-color var(--step);
+}
+
+.memo-save {
+  background: var(--rail-ink);
+  color: var(--rail);
+}
+
+.memo-save:hover {
+  background: var(--sheet);
+  border-color: var(--sheet);
+}
+
+.memo-cancel {
+  background: transparent;
+  border-color: var(--rail-rule);
+  color: var(--rail-ink);
+}
+
+.memo-cancel:hover {
+  border-color: var(--rail-ink);
+}
+
+/* The input takes no text while a note waits. The example questions leave, so the note and its two answers have the
+   room, also on a narrow screen. */
+.chat[data-waiting="true"] [data-testid="copilot-chat-input"] {
+  opacity: 0.45;
+}
+
+.chat[data-waiting="true"] div:has(> [data-testid="copilot-suggestions"]) {
+  display: none;
+}
+
 /* The result area. */
 
 .result {
@@ -270,6 +402,46 @@ pre {
 
 .note {
   max-width: 65ch;
+}
+
+/* The words of a note in the result area, before the graph has them. */
+.proposal {
+  max-width: 72ch;
+  margin: 14px 0 0;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--sheet);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.proposal span {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+
+/* The entities of a saved note: the name, and the type that the ontology of the notes gave it. */
+.entities {
+  max-width: 72ch;
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid var(--ink);
+  list-style: none;
+  font-size: 0.87rem;
+}
+
+.entities li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.entities span {
+  color: var(--ink-2);
 }
 
 .events {

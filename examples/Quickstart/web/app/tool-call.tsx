@@ -5,31 +5,37 @@ import { parseResult } from "./result";
 import { eventsOf, useStore } from "./store";
 
 type Props = {
+  tool: "search_legislation" | "search_notes";
   toolCallId: string;
   status: "inProgress" | "executing" | "complete";
   query: string;
   result: string | undefined;
 };
 
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /**
- * One tool call in the conversation. CopilotKit draws it again for each AG-UI event of the call: the start, each part
- * of the arguments, and the result. The row reports each state to the store, and the result area shows the selected call.
+ * One search in the conversation: of the law, or of the notes. CopilotKit draws it again for each AG-UI event of the
+ * call: the start, each part of the arguments, and the result. The row reports each state to the store, and the result
+ * area shows the selected call.
  */
-export function ToolCallRow({ toolCallId, status, query, result }: Props) {
+export function ToolCallRow({ tool, toolCallId, status, query, result }: Props) {
   const { report, select, selectedId, events } = useStore();
   useEffect(() => {
-    report({ id: toolCallId, status, query, result });
-  }, [report, toolCallId, status, query, result]);
+    report({ id: toolCallId, tool, status, query, result });
+  }, [report, tool, toolCallId, status, query, result]);
 
-  const parsed = useMemo(() => (status === "complete" ? parseResult(result) : null), [status, result]);
+  const parsed = useMemo(() => (status === "complete" ? parseResult(result, tool) : null), [status, result, tool]);
   const selected = selectedId === toolCallId;
-  const seen = eventsOf(events, { id: toolCallId, status, query, result });
+  const seen = eventsOf(events, { id: toolCallId, tool, status, query, result });
   const state = !seen.end
     ? "The arguments arrive"
     : !seen.result
       ? "The search runs"
       : parsed
-        ? `${parsed.facts.length} ${parsed.facts.length === 1 ? "fact" : "facts"}, ${parsed.sections.length} ${parsed.sections.length === 1 ? "section" : "sections"}`
+        ? `${count(parsed.facts.length, "fact", "facts")}, ${tool === "search_notes" ? count(parsed.sections.length, "note", "notes") : count(parsed.sections.length, "section", "sections")}`
         : "The page cannot read the result";
 
   return (
@@ -40,19 +46,23 @@ export function ToolCallRow({ toolCallId, status, query, result }: Props) {
       aria-pressed={selected}
       onClick={() => {
         select(toolCallId);
-        // On a narrow screen the result area is below the conversation.
-        if (window.matchMedia("(max-width: 899px)").matches) {
-          const area = document.getElementById("result");
-          area?.scrollIntoView({ block: "start" });
-          area?.focus({ preventScroll: true });
-        }
+        showResult();
       }}
     >
       <span className="call-name">
-        search_legislation
+        {tool}
         <span className="call-state">{state}</span>
       </span>
       <span className="call-query">{query || "…"}</span>
     </button>
   );
+}
+
+/** On a narrow screen the result area is below the conversation, so a selection scrolls to it and moves the focus. */
+export function showResult() {
+  if (window.matchMedia("(max-width: 899px)").matches) {
+    const area = document.getElementById("result");
+    area?.scrollIntoView({ block: "start" });
+    area?.focus({ preventScroll: true });
+  }
 }

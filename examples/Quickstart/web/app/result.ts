@@ -1,5 +1,5 @@
-// The shape of the result of the tool search_legislation, and the pure functions that turn it into a graph.
-// The field names follow SearchTool.cs of the .NET server.
+// The shape of the result of each tool of the agent, and the pure functions that turn it into a graph.
+// The field names follow SearchTool.cs and NotesTool.cs of the .NET server.
 
 
 import { z } from "zod";
@@ -26,7 +26,45 @@ const resultSchema = z.object({
   count: z.number().default(0),
   facts: z.array(factSchema),
   sections: z.array(sectionSchema),
+  // Only the result of remember has this list: the entities that the graph extracted from the note.
+  entities: z.array(entitySchema).default([]),
 });
+
+// The three tools of the agent. A note takes the place of a section in the result of the two notes tools.
+export const toolNames = ["search_legislation", "search_notes", "remember"] as const;
+export type ToolName = (typeof toolNames)[number];
+
+// The result of search_notes (NotesTool.cs): each fact names its notes by their references.
+const noteSchema = z.object({ ref: refSchema, form: z.string(), date: dateSchema, text: z.string() });
+const noteFactSchema = factSchema.omit({ sources: true }).extend({ notes: z.array(refSchema).default([]) });
+const notesSchema = z.object({
+  query: z.string().default(""),
+  count: z.number().default(0),
+  facts: z.array(noteFactSchema),
+  notes: z.array(noteSchema),
+});
+
+// The result of remember (NotesTool.cs): one note, with the entities and the facts that the graph extracted from it.
+const savedSchema = noteSchema.extend({
+  entities: z.array(entitySchema).default([]),
+  facts: z.array(noteFactSchema),
+});
+
+type Note = z.infer<typeof noteSchema>;
+
+/** The name of a note in the key, the table, and the texts: its date and its reference. */
+export function noteName(note: { ref: string; date: string | null }): string {
+  return `Note of ${note.date ?? "no date"} (${note.ref})`;
+}
+
+function noteSection(note: Note): Section {
+  return {
+    ref: note.ref,
+    section_id: noteName(note),
+    chain: note.form === "message" ? "A statement of the user in the chat" : "A note of the agent from the chat",
+    text: note.text,
+  };
+}
 
 export type Source = z.infer<typeof sourceSchema>;
 export type Entity = z.infer<typeof entitySchema>;
@@ -39,7 +77,7 @@ export type SearchResult = z.infer<typeof resultSchema>;
  * string, so the text can need two parse steps. Returns null if the text does not have each field of a result of the
  * tool. The page then shows the text as it is.
  */
-export function parseResult(text: string | undefined): SearchResult | null {
+export function parseResult(text: string | undefined, tool: ToolName = "search_legislation"): SearchResult | null {
   if (!text) {
     return null;
   }
@@ -50,10 +88,64 @@ export function parseResult(text: string | undefined): SearchResult | null {
       value = JSON.parse(value);
     }
 
+    if (tool === "search_notes") {
+      const parsed = notesSchema.safeParse(value);
+      if (!parsed.success) {
+        return null;
+      }
+
+      // A fact of the notes has the references of its notes. The page draws a note as it draws a section, so each
+      // reference becomes a source. A note that is not in the result keeps its reference as its name.
+      const sections = parsed.data.notes.map(noteSection);
+      const byRef = new Map(sections.map((section) => [section.ref, section]));
+      const facts = parsed.data.facts.map(({ notes, ...fact }) => ({
+        ...fact,
+        sources: notes.map((ref) => {
+          const section = byRef.get(ref);
+          return { ref: section ? ref : null, section_id: section?.section_id ?? `Note (${ref})`, chain: section?.chain ?? "" };
+        }),
+      }));
+      return { query: parsed.data.query, count: parsed.data.count, facts, sections, entities: [] };
+    }
+
+    if (tool === "remember") {
+      const parsed = savedSchema.safeParse(value);
+      if (!parsed.success) {
+        return null;
+      }
+
+      // A fact of the result can be a fact of an earlier note that this note ended. Its source is then the earlier
+      // note, and the result has only the reference of that note.
+      const section = noteSection(parsed.data);
+      const source = { ref: section.ref, section_id: section.section_id, chain: section.chain };
+      const facts = parsed.data.facts.map(({ notes, ...fact }) => ({
+        ...fact,
+        sources: notes.length === 0 ? [source] : notes.map((ref) => (ref === section.ref ? source : { ref: null, section_id: `Earlier note (${ref})`, chain: "" })),
+      }));
+      return { query: "", count: facts.length, facts, sections: [section], entities: parsed.data.entities };
+    }
+
     const parsed = resultSchema.safeParse(value);
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The plain text of a tool result that is not JSON: an error text of the server, for example. The AG-UI server sends a
+ * text as a JSON string, so the function takes the quotes off.
+ */
+export function plainResult(text: string | undefined): string {
+  if (!text) {
+    return "";
+  }
+
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "string" ? value : text;
+  } catch {
+    return text;
   }
 }
 

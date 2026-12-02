@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TemporalGraph, validity } from "./graph";
-import { lineOf, linesOf, parseResult, sourceParts, sourceText, statedIn, timeFraction, type Fact, type SearchResult } from "./result";
-import { eventsOf, useStore, type Focus, type ToolCall } from "./store";
+import { DeclinedText, NoAnswerText } from "./note-row";
+import { lineOf, linesOf, parseResult, plainResult, sourceParts, sourceText, statedIn, timeFraction, type Fact, type SearchResult, type ToolName } from "./result";
+import { eventsOf, noteStateOf, useStore, type Focus, type ToolCall } from "./store";
 
 // The date of assent of the Act. The time axis starts here if no fact has an earlier date.
 const Assent = "2021-07-23";
@@ -45,6 +46,7 @@ function Empty() {
     <div className="empty">
       <h2>The result of each search shows here</h2>
       <p>Ask a question on the left. The agent calls the tool <code>search_legislation</code>, and this area draws what the graph search of Graphiti.Net returned.</p>
+      <p>Tell the agent a fact about your case. The agent calls the tool <code>remember</code>, and after your answer this area draws what Graphiti.Net extracted from the note.</p>
       <dl>
         <dt>
           <svg width="56" height="16" aria-hidden="true">
@@ -69,10 +71,10 @@ function Empty() {
   );
 }
 
-function Key({ result, lines, focus }: { result: SearchResult; lines: string[]; focus: Focus }) {
+function Key({ result, lines, focus, notes }: { result: SearchResult; lines: string[]; focus: Focus; notes: boolean }) {
   const { setHover, togglePin, pinned } = useStore();
   return (
-    <ul className="key" aria-label="Sections that state the facts">
+    <ul className="key" aria-label={notes ? "Notes that state the facts" : "Sections that state the facts"}>
       {lines.map((line) => {
         const target: Focus = { kind: "line", id: line };
         const count = result.facts.filter((fact) => statedIn(fact, line)).length;
@@ -105,10 +107,13 @@ function Key({ result, lines, focus }: { result: SearchResult; lines: string[]; 
 /** The share of the axis that stays free after the last date, so a fact that starts there has room for its line. */
 const AxisRoom = 0.12;
 
-function axisOf(result: SearchResult) {
+function axisOf(result: SearchResult, notes: boolean) {
   const today = new Date().toISOString().slice(0, 10);
   const dates = result.facts.flatMap((fact) => [fact.valid_at, fact.invalid_at]).filter((date): date is string => date !== null);
-  const start = dates.reduce((min, date) => (date < min ? date : min), Assent);
+  // The axis of the law starts at the assent of the Act. A case has no such date, so the axis of the notes starts at
+  // the first date of a fact, or one year before today.
+  const yearAgo = new Date(Date.parse(today) - 365 * 86_400_000).toISOString().slice(0, 10);
+  const start = dates.reduce((min, date) => (date < min ? date : min), notes ? (dates.length > 0 ? today : yearAgo) : Assent);
   // A fact can have a date after today. The last date is then that date, and today is inside the axis.
   const last = dates.reduce((max, date) => (date > max ? date : max), today);
   const span = Math.max(Date.parse(last) - Date.parse(start), 86_400_000);
@@ -180,9 +185,9 @@ function Source({ ids }: { ids: string[] }) {
  * A fact starts at a stop. The part of its line before today is solid, and the part after today is hollow. A fact with
  * an end date stops at a bar, and a fact with no end date runs to the edge and ends with an arrow.
  */
-function Ruler({ result, lines, focus }: { result: SearchResult; lines: string[]; focus: Focus }) {
+function Ruler({ result, lines, focus, notes }: { result: SearchResult; lines: string[]; focus: Focus; notes: boolean }) {
   const { setHover, togglePin, pinned } = useStore();
-  const { today, start, end, last, years, marks } = axisOf(result);
+  const { today, start, end, last, years, marks } = axisOf(result, notes);
   const now = timeFraction(today, start, end);
   return (
     <div className="ruler">
@@ -425,7 +430,7 @@ function Sections({ callId, result, lines, focus }: { callId: string; result: Se
                 <Source ids={[section.section_id]} />
               </strong>
               <span>{section.chain}</span>
-              {!stated && <em>found by its text</em>}
+              {!stated && <em>{result.facts.length === 0 && result.entities.length > 0 ? "states no fact" : "found by its text"}</em>}
               {here?.ref === section.ref && <b className="cited-as">Footnote {here.number}</b>}
             </summary>
             <p>{section.text}</p>
@@ -441,38 +446,81 @@ function Sections({ callId, result, lines, focus }: { callId: string; result: Se
   );
 }
 
+/** The words of the result area for each tool. A note takes the place of a section in the two notes tools. */
+function titleOf(tool: ToolName, facts: number, entities: number, extracted: number): string {
+  const counted = `${facts} ${facts === 1 ? "fact" : "facts"} between ${entities} ${entities === 1 ? "entity" : "entities"}`;
+  if (tool === "remember") {
+    return facts > 0 ? `${counted}, from one note` : `${extracted} ${extracted === 1 ? "entity" : "entities"} and no fact, from one note`;
+  }
+
+  return tool === "search_notes" ? `${counted}, from your notes` : counted;
+}
+
+/** The entities that the graph extracted from a note, with the types that the ontology of the notes gave them. */
+function Entities({ result }: { result: SearchResult }) {
+  return (
+    <ul className="entities">
+      {result.entities.map((entity) => (
+        <li key={entity.uuid}>
+          <strong>{entity.name}</strong>
+          <span>{entity.labels.length > 0 ? entity.labels.join(", ") : "no type"}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Result({ call, result }: { call: ToolCall; result: SearchResult }) {
   const { hover, pinned, setHover, togglePin } = useStore();
   const focus = hover ?? pinned;
   const lines = useMemo(() => linesOf(result), [result]);
   const entities = useMemo(() => new Set(result.facts.flatMap((fact) => [fact.source.uuid, fact.target.uuid])).size, [result]);
+  const notes = call.tool !== "search_legislation";
+  const saved = call.tool === "remember";
   return (
     <>
       <Calls />
       <header className="head">
-        <h2>
-          {result.facts.length} {result.facts.length === 1 ? "fact" : "facts"} between {entities} {entities === 1 ? "entity" : "entities"}
-        </h2>
-        <p>
-          Search: <q>{result.query || call.query}</q>
-        </p>
+        <h2>{titleOf(call.tool, result.facts.length, entities, result.entities.length)}</h2>
+        {saved ? (
+          <p>
+            The graph stored the note below and extracted {result.entities.length === 1 ? "this entity" : "these entities"}
+            {result.facts.length > 0 ? " and facts" : ""} from it.
+          </p>
+        ) : (
+          <p>
+            {notes ? "Search of the notes" : "Search"}: <q>{result.query || call.query}</q>
+          </p>
+        )}
       </header>
       <Events call={call} />
       {result.facts.length === 0 ? (
-        <p className="note">The search found no fact for this query. {result.sections.length > 0 ? "It found the sections below by their text." : "It found no section."}</p>
+        saved ? (
+          <p className="note">The graph extracted no fact from this note. A fact needs two entities and a relation between them.</p>
+        ) : notes ? (
+          <p className="note">The search found no fact in the notes for this query. {result.sections.length > 0 ? "It found the notes below by their text." : "It found no note."}</p>
+        ) : (
+          <p className="note">The search found no fact for this query. {result.sections.length > 0 ? "It found the sections below by their text." : "It found no section."}</p>
+        )
       ) : (
         <>
           <TemporalGraph result={result} lines={lines} focus={focus} pinned={pinned} onHover={setHover} onPin={togglePin} />
           <Detail result={result} lines={lines} focus={focus} />
-          <Ruler result={result} lines={lines} focus={focus} />
-          <Key result={result} lines={lines} focus={focus} />
+          <Ruler result={result} lines={lines} focus={focus} notes={notes} />
+          <Key result={result} lines={lines} focus={focus} notes={notes} />
           <h3>Facts</h3>
           <Facts result={result} lines={lines} focus={focus} />
         </>
       )}
+      {saved && result.entities.length > 0 && (
+        <>
+          <h3>Entities</h3>
+          <Entities result={result} />
+        </>
+      )}
       {result.sections.length > 0 && (
         <>
-          <h3>Section texts</h3>
+          <h3>{saved ? "The note" : notes ? "Notes" : "Section texts"}</h3>
           <Sections callId={call.id} result={result} lines={lines} focus={focus} />
         </>
       )}
@@ -495,7 +543,7 @@ function Calls() {
     <nav className="calls" aria-label="Tool calls of this conversation">
       {calls.map((call, i) => (
         <button key={call.id} type="button" aria-pressed={call.id === selectedId} title={call.query} onClick={() => select(call.id)}>
-          Search {i + 1}
+          {call.tool === "remember" ? "Note" : call.tool === "search_notes" ? "Notes search" : "Search"} {i + 1}
         </button>
       ))}
     </nav>
@@ -504,23 +552,69 @@ function Calls() {
 
 /** The result area: the selected tool call, from its first AG-UI event to its result. */
 export function Inspector() {
-  const { calls, selectedId, events } = useStore();
+  const store = useStore();
+  const { calls, selectedId, events } = store;
   const call = calls.find((c) => c.id === selectedId) ?? calls[calls.length - 1];
-  const result = useMemo(() => (call?.status === "complete" ? parseResult(call.result) : null), [call?.status, call?.result]);
+  const result = useMemo(() => (call?.status === "complete" ? parseResult(call.result, call.tool) : null), [call?.status, call?.result, call?.tool]);
 
   if (!call) {
     return <Empty />;
   }
 
+  if (call.tool === "remember") {
+    const state = noteStateOf(store, call.id);
+    if (state !== "saved" || !result) {
+      const title = {
+        writing: "The agent writes a note",
+        waits: "A note waits for your answer",
+        saving: "Graphiti.Net writes the note",
+        saved: "The page cannot read this result",
+        declined: "The note was not saved",
+        failed: (store.failures[call.id] ?? (plainResult(call.result) || NoAnswerText)) === NoAnswerText ? "The write gave no result" : "The note was not saved",
+      }[state];
+      const text =
+        state === "waits"
+          ? "Answer with Save or Cancel in the conversation. Nothing is in the graph before your answer."
+          : state === "saving"
+            ? "The graph extracts the entities and the facts of the note. This takes 10 to 40 seconds."
+            : state === "declined"
+              ? DeclinedText
+              : state === "failed"
+                ? store.failures[call.id] ?? (plainResult(call.result) || NoAnswerText)
+                : state === "saved"
+                  ? "The result text of the tool is not the JSON that the page expects. The text is below."
+                  : "The words of the note arrive.";
+      return (
+        <>
+          <Calls />
+          <header className="head">
+            <h2>{title}</h2>
+            <p>{text}</p>
+          </header>
+          <Events call={call} />
+          <blockquote className="proposal">
+            <span>{call.form === "message" ? "Words of the user" : "A note of the agent"}</span>
+            {call.query || "…"}
+          </blockquote>
+          {(state === "writing" || state === "waits" || state === "saving") && <div className="graph waiting" aria-hidden="true" />}
+          {state === "saved" && <pre className="rawtext">{call.result}</pre>}
+        </>
+      );
+    }
+
+    return <Result call={call} result={result} />;
+  }
+
+  const notes = call.tool === "search_notes";
   const running = call ? eventsOf(events, call).end : false;
   if (call.status !== "complete") {
     return (
       <>
         <Calls />
         <header className="head">
-          <h2>{running ? "The search runs on the graph" : "The agent writes the search"}</h2>
+          <h2>{running ? (notes ? "The search runs on the notes" : "The search runs on the graph") : "The agent writes the search"}</h2>
           <p>
-            Search: <q>{call.query || "…"}</q>
+            {notes ? "Search of the notes" : "Search"}: <q>{call.query || "…"}</q>
           </p>
         </header>
         <Events call={call} />
