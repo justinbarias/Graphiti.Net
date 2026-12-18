@@ -9,6 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" />
+    <!-- Lifts the transitive version of Microsoft.Data.SqlClient above the advisory GHSA-jhxf-6qff-p2jg. Directory.Packages.props holds the version. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <ProjectReference Include="../Graphiti.Net/Graphiti.Net.csproj" />
     <!-- For compiling only. The assembly ships inside Graphiti.Net, so this package has no PyCompat dependency and holds no copy. -->
     <ProjectReference Include="../Graphiti.Net.PyCompat/Graphiti.Net.PyCompat.csproj" PrivateAssets="all" />
