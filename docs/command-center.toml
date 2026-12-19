@@ -11,6 +11,7 @@ order = [
   "Repository and tooling", "Judge", "Source preparation", "Rulebook", "Public surface", "PyCompat", "Test quality", "Pilot",
   "Core skeleton", "Foundations", "Graph types", "Model boundary", "Prompts", "Neo4j driver", "Search", "Maintenance",
   "Ingestion", "Facade", "Parity", "Release", "SQL Server driver", "PostgreSQL driver", "Answer quality",
+  "Quickstart memory",
 ]
 
 # A task key, or a pattern, to a feature. An exact key wins over a pattern. The first pattern that matches wins.
@@ -48,6 +49,7 @@ order = [
 "0006-*" = "PostgreSQL driver"
 "0007-*" = "Answer quality"
 "0008-*" = "SQL Server driver"
+"0009-*" = "Quickstart memory"
 
 # The gate log in port/DECISIONS.md holds the dates. The data file copies them from there.
 [[gates]]
@@ -91,6 +93,22 @@ waits_for = ["0003-3", "0003-P1", "0003-P2", "0003-P3", "0003-P4", "0003-P5", "0
 waits_for = ["0003-6"]
 [tasks."0003-8"]
 waits_for = ["0003-7"]
+
+# Plan 0009: the slices change the same files of the page, so they run in order (the section "Dependencies" of the plan).
+[tasks."0009-2"]
+waits_for = ["0009-1"]
+[tasks."0009-3"]
+waits_for = ["0009-2"]
+[tasks."0009-4"]
+waits_for = ["0009-3"]
+[tasks."0009-5"]
+waits_for = ["0009-4"]
+[tasks."0009-6"]
+waits_for = ["0009-3", "0009-5"]
+[tasks."0009-7"]
+waits_for = ["0009-6"]
+[tasks."0009-A"]
+waits_for = ["0009-7"]
 
 # Plan 0004: each layer depends on the layers under it. An end-to-end test follows its layer.
 [tasks."0004-L1"]
