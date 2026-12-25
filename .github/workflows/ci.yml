@@ -29,3 +29,46 @@ jobs:
         run: scripts/setup-env.sh
       - name: Gate (docs, build, format, tests)
         run: scripts/check.sh --test
+
+  # The tests of the SQL Server driver. They are not in the solution, so the gate needs no SQL Server.
+  sqlserver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TESTS: tests/Graphiti.Net.SqlServer.Tests/Graphiti.Net.SqlServer.Tests.csproj
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('Directory.Packages.props', 'dotnet-tools.json') }}
+      - name: Build and format
+        run: |
+          dotnet build "$TESTS" -warnaserror --nologo -v quiet
+          dotnet format "$TESTS" --verify-no-changes
+      # The password is new for each run, and the server lives only in this job.
+      - name: Start SQL Server
+        run: |
+          password="Ci1-$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "MSSQL_SA_PASSWORD=$password" >> "$GITHUB_ENV"
+          export MSSQL_SA_PASSWORD="$password"
+          docker build -t graphitinet-sqlserver-fts:spike spikes/sqlserver
+          docker run -d --name graphitinet-sqlserver-spike -p 127.0.0.1:1433:1433 \
+            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD graphitinet-sqlserver-fts:spike
+          for _ in $(seq 90); do
+            status="$(docker inspect -f '{{.State.Health.Status}}' graphitinet-sqlserver-spike)"
+            if [ "$status" = healthy ]; then exit 0; fi
+            sleep 2
+          done
+          echo "SQL Server is not healthy after 3 minutes. Its state is '$status'." >&2
+          docker logs --tail 50 graphitinet-sqlserver-spike
+          exit 1
+      # One test compares a vector score with Neo4j, and it skips when Neo4j does not answer.
+      - name: Start Neo4j
+        run: docker compose up -d --wait neo4j
+      - name: Tests of the driver
+        run: dotnet test --project "$TESTS" --no-build --fail-skips on

@@ -8,7 +8,7 @@
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <!-- This project is not in Graphiti.Net.slnx: CI has no SQL Server, and the gate runs each test project of the solution. -->
+    <!-- This project is not in Graphiti.Net.slnx: the gate runs each test project of the solution, and it needs no SQL Server. The CI job sqlserver runs this project. -->
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <!-- For one read-only score comparison with Neo4j. The tests write nothing to Neo4j. -->
     <PackageReference Include="Neo4j.Driver" />

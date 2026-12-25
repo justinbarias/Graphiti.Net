@@ -256,7 +256,7 @@ Most tests use only the driver contract. The schema test, the lock test, and the
 ## Before a package
 
 1. Run the tests and the flow comparison on Azure SQL Database (task 8). It needs a subscription, an identity, and approved spend.
-2. Add a SQL Server service to `docker-compose.yml` and to CI, so that the gate runs the tests of the driver (debt T37).
+2. Done on 2026-12-24 in another form: the CI job `sqlserver` runs the tests of the driver. The gate does not run them, and `docker-compose.yml` has no SQL Server (debt T37).
 3. Decide the full-text design: the built-in search with the wait, or a keyword index in plain tables. Measure the wait on a native x86-64 host. The ingestion of the whole Act was measured after the release.
 4. Confirm or change the default search form. The lead made the exact-term form the default after the release, because of the memory use of the word-form search. The two forms have about the same count of equal steps. The word-form search finds more, and the exact-term form matches as Lucene does and ranks with another formula.
 5. Decide the points of "Open decisions".
