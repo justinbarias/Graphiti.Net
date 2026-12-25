@@ -13,7 +13,7 @@ All four environments run `scripts/setup-env.sh` and use `docker-compose.yml` fo
 | Claude cloud session | The SessionStart hook in `.claude/settings.json` runs `scripts/session-start.sh`. | No. Debt T2. |
 | CI | The job `check` of `.github/workflows/ci.yml` runs `scripts/setup-env.sh`, then `scripts/check.sh --test`. | Yes, 2026-11-25, on a push to `main`. |
 
-The job `sqlserver` of `.github/workflows/ci.yml` runs next to the job `check`. It builds the image of `spikes/sqlserver/`, starts SQL Server and Neo4j, and runs `tests/Graphiti.Net.SqlServer.Tests`. A skipped test fails the job. It did not run on GitHub yet (debt T37).
+The job `sqlserver` of `.github/workflows/ci.yml` runs next to the job `check`. It builds the image of `spikes/sqlserver/`, starts SQL Server and Neo4j, and runs `tests/Graphiti.Net.SqlServer.Tests`. A skipped test fails the job. Its first run passed on 2026-12-25 in 9 minutes, and the tests took 6 of them.
 
 A second workflow, `.github/workflows/upstream-release.yml`, is not one of the four environments. It runs `port/tools/upstream_diff.py --list` one time each week, with no setup script and no database.
 [port/UPSTREAM.md](../port/UPSTREAM.md) gives its purpose. It did not run on GitHub: its shell steps ran on a local machine on 2026-11-28.
