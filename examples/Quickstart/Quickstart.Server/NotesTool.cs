@@ -12,9 +12,10 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// The notes tools of the agent: <c>remember</c> writes a note on the case of the user to the notes group, and
-/// <c>search_notes</c> searches that group. A note is one episode. The user confirms each write on the page before the
-/// tool runs (tool approval of the agent framework), so the tool itself asks for nothing.
+/// The notes tools of the agent: <c>remember</c> writes a note on the case of the user to the notes group,
+/// <c>search_notes</c> searches that group, and <c>forget_note</c> removes one note. A note is one episode. The user
+/// confirms each write and each removal on the page before the tool runs (tool approval of the agent framework), so the
+/// tool itself asks for nothing.
 /// </summary>
 internal sealed partial class NotesTool(IGraphiti graphiti, Settings settings, TimeProvider clock, ILogger<NotesTool> logger) : IDisposable
 {
@@ -45,12 +46,20 @@ internal sealed partial class NotesTool(IGraphiti graphiti, Settings settings, T
     /// <summary>The result of a message that is not words of the user.</summary>
     public const string NotUserWordsText = "The content of a message must be words of the user in this conversation.";
 
+    /// <summary>The result of a ref that is not 8 hexadecimal digits.</summary>
+    public const string BadRefText = "The ref of a note has 8 hexadecimal digits. Nothing was removed.";
+
+    /// <summary>The end of the result of a removal that failed after it started.</summary>
+    public const string PartlyRemovedText = "The graph can hold a part of the note. Search the notes to see what is left.";
+
     /// <summary>The longest content of a note.</summary>
     public const int MaxLength = 2000;
 
     private const int MaxNameLength = 40;
     private const int FactCount = 10;
     private const int NoteMaximum = 12;
+    private const int RefLength = 8;
+    private const int PageSize = 100;
 
     // The web project has two generators of logger messages (the shared framework and the package), so the class
     // defines its message with LoggerMessage.Define.
@@ -59,6 +68,12 @@ internal sealed partial class NotesTool(IGraphiti graphiti, Settings settings, T
 
     private static readonly Action<ILogger, string, Exception?> LogReadFailed =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(2, "NoteReadFailed"), "The note {Name} is saved, but the read of its entity names failed.");
+
+    private static readonly Action<ILogger, string, Exception?> LogRemoveFailed =
+        LoggerMessage.Define<string>(LogLevel.Error, new EventId(3, "NoteRemoveFailed"), "The removal of the note {Ref} failed.");
+
+    private static readonly Action<ILogger, string, Exception?> LogCountFailed =
+        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(4, "NoteCountFailed"), "The note {Ref} is removed, but the count of its removed facts failed.");
 
     // One write at a time for the whole server. Graphiti adds the episodes of one group in sequence, and a second write
     // waits for the first.
@@ -231,6 +246,128 @@ internal sealed partial class NotesTool(IGraphiti graphiti, Settings settings, T
         }).ToList();
 
         return JsonSerializer.Serialize(new { query, count = facts.Count, facts, notes });
+    }
+
+    /// <summary>The result of a ref that no note has.</summary>
+    /// <param name="reference">The ref.</param>
+    /// <returns>The text.</returns>
+    public static string NoNoteText(string reference) => $"No note has the ref {reference}. Nothing was removed.";
+
+    /// <summary>The result of a ref that two notes have.</summary>
+    /// <param name="reference">The ref.</param>
+    /// <returns>The text.</returns>
+    public static string TwoNotesText(string reference) => $"Two notes have the ref {reference}. Nothing was removed.";
+
+    /// <summary>Removes one note of the notes group. The tool runs only after the user confirms the removal.</summary>
+    /// <param name="ref">The ref of the note.</param>
+    /// <param name="cancellationToken">The token that cancels the call.</param>
+    /// <returns>A JSON text with the ref, the form, the date, the text, and the count of removed facts, or an error text.</returns>
+    [Description("Propose to remove one note on the case of the user. The user confirms the removal on the page before it happens. Returns the ref and the text of the removed note, and the count of the facts that the removal deleted.")]
+    public async Task<string> ForgetNoteAsync(
+        [Description("The ref of the note: 8 hexadecimal digits. Copy it from a search_notes result of this conversation.")] string @ref,
+        CancellationToken cancellationToken = default)
+    {
+        var reference = (@ref ?? string.Empty).Trim().ToLowerInvariant();
+        if (reference.Length != RefLength || !reference.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f')))
+        {
+            return BadRefText;
+        }
+
+        EpisodicNode episode;
+        int? removed = null;
+        await _writeLock.WaitAsync(cancellationToken);
+        try
+        {
+            HashSet<string> facts;
+            try
+            {
+                // Only the episodes of the notes group: a ref of another group matches nothing.
+                var matches = new List<EpisodicNode>();
+                string? cursor = null;
+                while (true)
+                {
+                    var page = await graphiti.Nodes.Episode.GetByGroupIdsAsync([settings.NotesGroupId], PageSize, cursor, cancellationToken);
+                    matches.AddRange(page.Where(e => e.GroupId == settings.NotesGroupId && GraphText.Ref(e.Uuid) == reference));
+                    if (page.Count < PageSize)
+                    {
+                        break;
+                    }
+
+                    cursor = page[^1].Uuid;
+                }
+
+                if (matches.Count == 0)
+                {
+                    return NoNoteText(reference);
+                }
+
+                if (matches.Count > 1)
+                {
+                    return TwoNotesText(reference);
+                }
+
+                episode = matches[0];
+
+                // The facts of the note that are in the graph now. The list of an episode also names each fact that the
+                // note ended, and an earlier removal can have deleted such a fact. A fact that is not there before the
+                // removal is not a fact that this removal deletes.
+                facts = await FactsInGraphAsync(episode.EntityEdges, cancellationToken);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                LogRemoveFailed(logger, reference, error);
+                return $"The read of the notes failed: {error.GetType().Name}. {error.Message} Nothing was removed.";
+            }
+
+            try
+            {
+                await graphiti.RemoveEpisodeAsync(episode.Uuid, settings.NotesGroupId, cancellationToken);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // The removal is more than one change of the graph, and an error can come after the first one.
+                LogRemoveFailed(logger, reference, error);
+                return $"The removal failed: {error.GetType().Name}. {error.Message} {PartlyRemovedText}";
+            }
+
+            // The note is removed now. A failed read must not turn the result into an error. The read is inside the lock,
+            // so a second removal cannot delete a fact between the removal and the count.
+            try
+            {
+                var left = await FactsInGraphAsync(facts, CancellationToken.None);
+                removed = facts.Count(uuid => !left.Contains(uuid));
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                LogCountFailed(logger, reference, error);
+            }
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            @ref = reference,
+            form = episode.Source == EpisodeType.Message ? MessageForm : TextForm,
+            date = GraphText.Date(episode.ValidAt),
+            text = episode.Content,
+            facts_removed = removed,
+        });
+    }
+
+    // The facts of the notes group among these UUIDs. The read returns only the facts that exist.
+    private async Task<HashSet<string>> FactsInGraphAsync(IEnumerable<string> uuids, CancellationToken cancellationToken)
+    {
+        List<string> wanted = [.. uuids.Distinct(StringComparer.Ordinal)];
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        var found = await graphiti.Edges.Entity.GetByUuidsAsync(wanted, cancellationToken);
+        return found.Where(e => e.GroupId == settings.NotesGroupId).Select(e => e.Uuid).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>

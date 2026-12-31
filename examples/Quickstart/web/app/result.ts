@@ -30,8 +30,8 @@ const resultSchema = z.object({
   entities: z.array(entitySchema).default([]),
 });
 
-// The three tools of the agent. A note takes the place of a section in the result of the two notes tools.
-export const toolNames = ["search_legislation", "search_notes", "remember"] as const;
+// The four tools of the agent. A note takes the place of a section in the result of the three notes tools.
+export const toolNames = ["search_legislation", "search_notes", "remember", "forget_note"] as const;
 export type ToolName = (typeof toolNames)[number];
 
 // The result of search_notes (NotesTool.cs): each fact names its notes by their references.
@@ -49,6 +49,10 @@ const savedSchema = noteSchema.extend({
   entities: z.array(entitySchema).default([]),
   facts: z.array(noteFactSchema),
 });
+
+// The result of forget_note (NotesTool.cs): the removed note, and the count of the facts that the removal deleted.
+// The count is null if the server removed the note and then did not read the facts again.
+const forgottenSchema = noteSchema.extend({ facts_removed: z.number().int().nonnegative().nullable().default(null) });
 
 type Note = z.infer<typeof noteSchema>;
 
@@ -108,6 +112,12 @@ export function parseResult(text: string | undefined, tool: ToolName = "search_l
       return { query: parsed.data.query, count: parsed.data.count, facts, sections, entities: [] };
     }
 
+    if (tool === "forget_note") {
+      // The removed note is the one section of the result. The graph has no fact of it to draw.
+      const parsed = forgottenSchema.safeParse(value);
+      return parsed.success ? { query: "", count: 0, facts: [], sections: [noteSection(parsed.data)], entities: [] } : null;
+    }
+
     if (tool === "remember") {
       const parsed = savedSchema.safeParse(value);
       if (!parsed.success) {
@@ -130,6 +140,33 @@ export function parseResult(text: string | undefined, tool: ToolName = "search_l
   } catch {
     return null;
   }
+}
+
+/**
+ * The count of the facts that a removal deleted, from the result text of forget_note. Null if the text is not such a
+ * result, or if the server gave no count.
+ */
+export function factsRemoved(text: string | undefined): number | null {
+  if (!text) {
+    return null;
+  }
+
+  try {
+    let value: unknown = JSON.parse(text);
+    if (typeof value === "string") {
+      value = JSON.parse(value);
+    }
+
+    const parsed = forgottenSchema.safeParse(value);
+    return parsed.success ? parsed.data.facts_removed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The reference of a note as the server reads it: no space at the two ends, and lower case. */
+export function noteRef(ref: string): string {
+  return ref.trim().toLowerCase();
 }
 
 /**

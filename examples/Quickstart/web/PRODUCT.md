@@ -25,8 +25,8 @@ Each fact in the graph has a time range and a source. The page shows the result 
 ## Operating Context
 
 - The page runs on the loopback address of the developer. It is not on a network.
-- A .NET server holds the agent and its three tools: `search_legislation(query)`, `search_notes(query)`, and `remember(form, content)`. The page gets AG-UI events from it through the CopilotKit runtime route.
-- The agent keeps notes on the case of the reader in a graph group of their own. The server stops before each write, and the reader answers with Save or Cancel on the page (plan 0009, 2026-12-02).
+- A .NET server holds the agent and its four tools: `search_legislation(query)`, `search_notes(query)`, `remember(form, content)`, and `forget_note(ref)`. The page gets AG-UI events from it through the CopilotKit runtime route.
+- The agent keeps notes on the case of the reader in a graph group of their own. The server stops before each write, and the reader answers with Save or Cancel on the page (plan 0009, 2026-12-02). The server also stops before each removal of a note, and the reader answers with Remove or Cancel (2026-12-03).
 - The data is one Act: 250 episodes (one for each section), 383 entities, and 606 facts in the last full ingestion.
 
 ## Capabilities and Constraints

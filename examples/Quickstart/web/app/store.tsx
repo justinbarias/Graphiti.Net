@@ -9,7 +9,7 @@ export type ToolCall = {
   tool: ToolName;
   /** inProgress: the call started and its arguments arrive. executing: the arguments are complete. complete: the result arrived. */
   status: "inProgress" | "executing" | "complete";
-  /** The query of a search, or the words of a note. */
+  /** The query of a search, the words of a note, or the reference of a note to remove. */
   query: string;
   /** Only for remember: message or text. */
   form?: string;
@@ -23,13 +23,17 @@ export type Pending = { save: () => void; cancel: () => void };
 export type Decision = "save" | "cancel";
 
 /**
- * The state of a call of remember. writing: the arguments arrive, or the run stopped with no question. waits: the page
- * asks the reader. saving: the reader said Save, and the write runs. saved, declined, failed: the end states.
+ * The state of a call of remember or of forget_note. writing: the arguments arrive, or the run stopped with no
+ * question. waits: the page asks the reader. saving: the reader said yes, and the write or the removal runs. saved,
+ * declined, failed: the end states.
  */
 export type NoteState = "writing" | "waits" | "saving" | "saved" | "declined" | "failed";
 
 /** The text of a write that the reader approved and that ended with no result and no error. */
 export const NoResultText = "The server gave no result for this write, so the page does not know that the note is saved. Ask the agent to search your notes.";
+
+/** The same for a removal. */
+export const NoRemovalText = "The server gave no result for this removal, so the page does not know that the note is gone. Ask the agent to search your notes.";
 
 /** The AG-UI events of a tool call that the page received so far. */
 export type CallEvents = { start: boolean; args: boolean; end: boolean; result: boolean };
@@ -278,8 +282,63 @@ export function eventsOf(events: Record<string, CallEvents>, call: ToolCall): Ca
   return { start: true, args: end || seen.args || call.query !== "", end, result };
 }
 
-/** The state of a call of remember, from the answer of the reader and the events of the server. */
-export function noteStateOf(store: Pick<Store, "pending" | "decisions" | "results" | "failures">, id: string): NoteState {
+/** What the results of the conversation say about a note, at the time of a call that proposes to remove it. */
+export type NoteView = {
+  /** The note as the last result shows it. Null if no result has it. */
+  note: Section | null;
+  /** True if a removal of this conversation took the note away after the last result that shows it. */
+  gone: boolean;
+  /** True if two results show different words for the reference. The page then does not know which note it names. */
+  conflict: boolean;
+};
+
+/**
+ * Reads the results of the conversation in their order, up to the call with this id: each note of a search of the
+ * notes, each saved note, and each removal. The last word is the one that counts. A note that a result shows after a
+ * removal is in the graph again, and a reference is not an identity for ever: it is the first eight digits of a UUID.
+ */
+export function noteView(calls: ToolCall[], ref: string, id: string): NoteView {
+  const view: NoteView = { note: null, gone: false, conflict: false };
+  for (const call of calls) {
+    if (call.id === id) {
+      break;
+    }
+
+    if (call.status !== "complete" || call.tool === "search_legislation") {
+      continue;
+    }
+
+    const section = parseResult(call.result, call.tool)?.sections.find((s) => s.ref === ref);
+    if (!section) {
+      continue;
+    }
+
+    if (call.tool === "forget_note") {
+      view.gone = true;
+    } else {
+      view.conflict ||= view.note !== null && view.note.text !== section.text;
+      view.note = section;
+      view.gone = false;
+    }
+  }
+
+  return view;
+}
+
+/** True if the reader can read the words of the note on the page, so that the page can offer its removal. */
+export function readable(view: NoteView): view is NoteView & { note: Section } {
+  return view.note !== null && !view.gone && !view.conflict;
+}
+
+/**
+ * The state of a call of remember or of forget_note, from the answer of the reader and the events of the server. The
+ * states have the names of a write: saving is a removal that runs, and saved is a removal that happened.
+ */
+export function noteStateOf(
+  store: Pick<Store, "pending" | "decisions" | "results" | "failures">,
+  id: string,
+  tool: "remember" | "forget_note" = "remember",
+): NoteState {
   if (store.decisions[id] === "cancel") {
     return "declined";
   }
@@ -291,7 +350,7 @@ export function noteStateOf(store: Pick<Store, "pending" | "decisions" | "result
   const text = store.results[id];
   if (text !== undefined) {
     // A result that is not a note is an error text of the server: the write was refused, or it failed.
-    return parseResult(text, "remember") ? "saved" : "failed";
+    return parseResult(text, tool) ? "saved" : "failed";
   }
 
   if (store.decisions[id] === "save") {

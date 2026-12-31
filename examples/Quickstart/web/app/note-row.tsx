@@ -19,6 +19,29 @@ export const DeclinedText = "The user declined. Nothing was saved.";
 /** The text of a write that the reader approved and that ended with no result and no error. */
 export const NoAnswerText = NoResultText;
 
+/** The end of a write that did not give the result of a saved note. */
+export type WriteEnd = {
+  text: string;
+  /**
+   * True if the page does not know that the graph has no part of the note. A result text of the tool that refuses the
+   * write is a known end: nothing was saved. A run that failed after the answer of the reader is not, because the
+   * server can have written the note before the error. The same holds for a write that failed after it started.
+   */
+  unknown: boolean;
+};
+
+/** Reads the end of a write from the error of its run, or from the result text of the tool. */
+export function writeEnd(failure: string | undefined, result: string | undefined): WriteEnd {
+  if (failure !== undefined) {
+    return failure === NoAnswerText
+      ? { text: NoAnswerText, unknown: true }
+      : { text: `The run failed before the page got a result: ${failure} The page does not know that the note is saved. Ask the agent to search your notes.`, unknown: true };
+  }
+
+  const text = plainResult(result) || NoAnswerText;
+  return { text, unknown: text === NoAnswerText || text.startsWith("The write failed") };
+}
+
 function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -60,7 +83,8 @@ export function NoteRow({ toolCallId, status, form, content: proposed }: Props) 
   const nameId = useId();
   const hintId = useId();
   const words = saved?.sections[0]?.text ?? (message ? `${speaker}: ${content}` : content);
-  const error = state === "failed" ? failures[toolCallId] ?? (plainResult(text) || NoAnswerText) : "";
+  const end = state === "failed" ? writeEnd(failures[toolCallId], text) : null;
+  const error = end?.text ?? "";
   // The page sends the answers of one reply of the agent together, so a saved note waits for the other answer.
   const othersWait = Object.keys(pending).some((id) => id !== toolCallId && decisions[id] === undefined);
   const stateText =
@@ -75,7 +99,7 @@ export function NoteRow({ toolCallId, status, form, content: proposed }: Props) 
           : state === "declined"
             ? "Declined"
             : state === "failed"
-              ? error === NoAnswerText
+              ? end?.unknown
                 ? "No result"
                 : "Not saved"
               : seen.end
@@ -91,7 +115,7 @@ export function NoteRow({ toolCallId, status, form, content: proposed }: Props) 
           : state === "declined"
             ? DeclinedText
             : state === "failed"
-              ? error === NoAnswerText
+              ? end?.unknown
                 ? error
                 : `The note is not saved. ${error}`
               : "";
