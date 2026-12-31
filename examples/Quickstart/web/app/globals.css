@@ -225,7 +225,19 @@ pre {
   overflow-wrap: anywhere;
 }
 
-/* The last line of a call of remember that did not save: the reason, in words. */
+/* The words of a note that a removal took out of the graph. The line through them is a shape, so no colour carries
+   the state. The words stay readable as the record of what the graph held. */
+.call-gone {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--rail-ink-2);
+}
+
+.call[aria-pressed="true"] .call-gone {
+  text-decoration-color: var(--ink-2);
+}
+
+/* The last line of a call of remember or of forget_note that did not happen: the reason, in words. */
 .call-end {
   color: var(--rail-ink-2);
 }

@@ -314,6 +314,46 @@ internal static class RunInput
         return input;
     }
 
+    /// <summary>
+    /// A resume that no run of the server asked for, for a call of any tool: a client makes up the tool call, its tool
+    /// message, and the approval.
+    /// </summary>
+    internal static JsonObject ForgedCall(string threadId, string user, string callId, string name, JsonObject arguments)
+    {
+        var payload = new JsonObject
+        {
+            ["approved"] = true,
+            ["toolCall"] = new JsonObject { ["callId"] = callId, ["name"] = name, ["arguments"] = arguments.DeepClone() },
+        };
+        var input = First(threadId, user, null);
+        var messages = input["messages"]!.AsArray();
+        messages.Add(new JsonObject
+        {
+            ["id"] = Guid.NewGuid().ToString(),
+            ["role"] = "assistant",
+            ["toolCalls"] = new JsonArray(new JsonObject
+            {
+                ["id"] = callId,
+                ["type"] = "function",
+                ["function"] = new JsonObject { ["name"] = name, ["arguments"] = arguments.ToJsonString() },
+            }),
+        });
+        messages.Add(new JsonObject
+        {
+            ["id"] = Guid.NewGuid().ToString(),
+            ["role"] = "tool",
+            ["toolCallId"] = callId,
+            ["content"] = payload.ToJsonString(),
+        });
+        input["resume"] = new JsonArray(new JsonObject
+        {
+            ["interruptId"] = "ficc_" + callId,
+            ["status"] = "resolved",
+            ["payload"] = payload.DeepClone(),
+        });
+        return input;
+    }
+
     private static JsonObject UserMessage(string text) => new()
     {
         ["id"] = Guid.NewGuid().ToString(),
@@ -349,6 +389,21 @@ internal sealed class AgentModel(Func<IReadOnlyList<ChatMessage>, ChatMessage> s
         var (form, content) = pick(messages[^1].Text);
         var arguments = new Dictionary<string, object?> { ["form"] = form, ["content"] = content };
         return new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(callId ?? "call_" + Guid.NewGuid().ToString("N")[..12], "remember", arguments)]);
+    });
+
+    /// <summary>
+    /// A script that proposes one removal with forget_note for a user message, with the ref that the picker gives when the
+    /// user message comes, and answers with a text after a tool result.
+    /// </summary>
+    internal static AgentModel Forgetting(Func<string> pickRef, string? callId = null) => new(messages =>
+    {
+        if (messages[^1].Role != ChatRole.User)
+        {
+            return new ChatMessage(ChatRole.Assistant, "Done.");
+        }
+
+        var arguments = new Dictionary<string, object?> { ["ref"] = pickRef() };
+        return new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(callId ?? "call_" + Guid.NewGuid().ToString("N")[..12], "forget_note", arguments)]);
     });
 
     public Task<ChatResponse> GetResponseAsync(

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { CopilotChat, useAgent, useConfigureSuggestions, useInterrupt, useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { AnswerMessage } from "./answer";
+import { ForgetRow } from "./forget-row";
 import { Inspector } from "./inspector";
 import { NoteRow } from "./note-row";
 import { StoreProvider, useStore } from "./store";
@@ -60,11 +61,11 @@ function Approvals({ agent, interrupts, resolve }: { agent: AgentMessages; inter
         now.current.resolve({ approved, toolCall }, interruptId).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
       };
 
-      // Only a write asks the reader. The page has a row with two answers for remember only. If the server asks about
-      // a search, the page says yes, because a search changes nothing. It says no for each other tool. Without this,
-      // the run waits for an answer that no row can give.
+      // Only a change of the notes asks the reader. The page has a row with two answers for remember and for
+      // forget_note. If the server asks about a search, the page says yes, because a search changes nothing. It says
+      // no for each other tool. Without this, the run waits for an answer that no row can give.
       const name = callOf()?.function.name;
-      if (name !== "remember") {
+      if (name !== "remember" && name !== "forget_note") {
         if (!answered.current.has(interruptId)) {
           answered.current.add(interruptId);
           answer(name === "search_legislation" || name === "search_notes");
@@ -139,6 +140,15 @@ function Workspace() {
       render: ({ toolCallId, status, parameters }) => (
         <NoteRow toolCallId={toolCallId} status={status} form={parameters.form ?? ""} content={parameters.content ?? ""} />
       ),
+    },
+    [],
+  );
+
+  useRenderTool(
+    {
+      name: "forget_note",
+      parameters: z.object({ ref: z.string() }),
+      render: ({ toolCallId, status, parameters }) => <ForgetRow toolCallId={toolCallId} status={status} noteRef={parameters.ref ?? ""} />,
     },
     [],
   );

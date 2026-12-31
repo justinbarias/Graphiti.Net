@@ -215,7 +215,7 @@ components:
 The page pairs a blue conversation rail with a light result area. Lines connect entities and carry the colors of their source sections.
 Dates, rules, and compact rows organize the result. The graph, ruler, table, and section texts share one focus state.
 
-This record describes the current source in [globals.css](app/globals.css), [page.tsx](app/page.tsx), [inspector.tsx](app/inspector.tsx), [answer.tsx](app/answer.tsx), [graph.tsx](app/graph.tsx), [tool-call.tsx](app/tool-call.tsx), and [note-row.tsx](app/note-row.tsx).
+This record describes the current source in [globals.css](app/globals.css), [page.tsx](app/page.tsx), [inspector.tsx](app/inspector.tsx), [answer.tsx](app/answer.tsx), [graph.tsx](app/graph.tsx), [tool-call.tsx](app/tool-call.tsx), [note-row.tsx](app/note-row.tsx), and [forget-row.tsx](app/forget-row.tsx).
 [store.tsx](app/store.tsx), [result.ts](app/result.ts), and [citations.ts](app/citations.ts) define selection, section order, graph data, note states, and footnotes.
 [providers.tsx](app/providers.tsx) holds the display name of the reader.
 [PRODUCT.md](PRODUCT.md) supplies the product context. This record covers this page only.
@@ -444,9 +444,28 @@ The row has a `40px` bottom margin, so the fade above the input does not lie ove
 While a row waits, the input takes no text and has `0.45` opacity, and the example questions leave.
 
 After the answer of the reader, the row is a tool call row as each other, and the focus moves to it.
-Its state text is `The write runs`, the counts of entities and facts, `Declined`, or `Not saved`.
+Its state text is `The write runs`, the counts of entities and facts, `Declined`, `Not saved`, or `No result`.
+`Not saved` is only for a result text of the tool that refuses the write. A run that failed after the answer of the reader gets `No result`.
+The page then does not know what the graph holds, and the last line of the row says so.
 A declined or failed row has a dotted stop marker and one more line with the reason, in secondary ink.
 A status region announces each state to a screen reader.
+
+### Removal row
+
+A call of the tool `forget_note` stops before the removal, and the row asks the reader. It has the parts of the note row.
+The label names the note with its date and its reference. The words are the text of the note, as a result of this conversation shows it.
+A hint under the words says that the removal also deletes each fact that only this note states, and that the page cannot undo it.
+The two buttons are Remove and Cancel. Remove has the shape of Save, because no color carries a state on this page.
+The page knows the words of a note only from a result of `search_notes` or `remember` of this conversation.
+The page reads these results in their order, and the last one counts. A note that a result shows after a removal is in the graph again.
+The row says so and has only Cancel in three cases: no result has the note, the last word on the note is a removal, or two results show different words for the reference.
+
+After the answer of the reader, the row is a tool call row as each other, with the words of the note as its second line.
+Its state text is `The removal runs`, the count of the facts that the removal deleted, `Declined`, `Not removed`, or `No result`.
+`Not removed` is only for a result text of the tool that refuses the removal. A failed run, and a removal that failed after it started, get `No result`.
+After a removal, a `1px` line in secondary ink goes through the words of the note. The words stay readable.
+An older row of the conversation that shows the same note does not change: it is a record of its moment.
+The result area shows the name and the words of the note, and it says how many facts the removal deleted. It draws no graph.
 
 ### Event list
 
@@ -458,7 +477,7 @@ Completed event names use ink and weight 600. The list wraps across lines.
 ### Call buttons
 
 The result area shows call navigation only after the conversation has two calls.
-Buttons show numbered calls and expose their queries as titles. The row wraps. A button names its tool: `Search`, `Notes search`, or `Note`.
+Buttons show numbered calls and expose their queries as titles. The row wraps. A button names its tool: `Search`, `Notes search`, `Note`, or `Removal`.
 The selected button uses ink fill and ground text. Other buttons retain an ink border and transparent background.
 The stylesheet adds no distinct hover fill to these buttons. They use the shared focus outline.
 

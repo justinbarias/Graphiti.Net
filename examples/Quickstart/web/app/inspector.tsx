@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { KeptText, removalEnd } from "./forget-row";
 import { TemporalGraph, validity } from "./graph";
-import { DeclinedText, NoAnswerText } from "./note-row";
-import { lineOf, linesOf, parseResult, plainResult, sourceParts, sourceText, statedIn, timeFraction, type Fact, type SearchResult, type ToolName } from "./result";
-import { eventsOf, noteStateOf, useStore, type Focus, type ToolCall } from "./store";
+import { DeclinedText, writeEnd } from "./note-row";
+import {
+  factsRemoved, lineOf, linesOf, parseResult, plainResult, sourceParts, sourceText, statedIn, timeFraction,
+  type Fact, type SearchResult, type ToolName,
+} from "./result";
+import { eventsOf, noteStateOf, noteView, readable, useStore, type Focus, type ToolCall } from "./store";
 
 // The date of assent of the Act. The time axis starts here if no fact has an earlier date.
 const Assent = "2021-07-23";
@@ -532,6 +536,19 @@ function Result({ call, result }: { call: ToolCall; result: SearchResult }) {
   );
 }
 
+// The JSON text of a tool result with line breaks. A text that is not JSON stays as it is.
+function pretty(text: string | undefined): string {
+  const plain = plainResult(text);
+  try {
+    return JSON.stringify(JSON.parse(plain), null, 2);
+  } catch {
+    return plain;
+  }
+}
+
+// The name of each tool on its call button.
+const callWords = { search_legislation: "Search", search_notes: "Notes search", remember: "Note", forget_note: "Removal" } as const;
+
 /** One button for each tool call of the conversation, so that the reader can change the call from the result area. */
 function Calls() {
   const { calls, selectedId, select } = useStore();
@@ -543,7 +560,7 @@ function Calls() {
     <nav className="calls" aria-label="Tool calls of this conversation">
       {calls.map((call, i) => (
         <button key={call.id} type="button" aria-pressed={call.id === selectedId} title={call.query} onClick={() => select(call.id)}>
-          {call.tool === "remember" ? "Note" : call.tool === "search_notes" ? "Notes search" : "Search"} {i + 1}
+          {callWords[call.tool]} {i + 1}
         </button>
       ))}
     </nav>
@@ -570,7 +587,7 @@ export function Inspector() {
         saving: "Graphiti.Net writes the note",
         saved: "The page cannot read this result",
         declined: "The note was not saved",
-        failed: (store.failures[call.id] ?? (plainResult(call.result) || NoAnswerText)) === NoAnswerText ? "The write gave no result" : "The note was not saved",
+        failed: writeEnd(store.failures[call.id], call.result).unknown ? "The page does not know the result of the write" : "The note was not saved",
       }[state];
       const text =
         state === "waits"
@@ -580,7 +597,7 @@ export function Inspector() {
             : state === "declined"
               ? DeclinedText
               : state === "failed"
-                ? store.failures[call.id] ?? (plainResult(call.result) || NoAnswerText)
+                ? writeEnd(store.failures[call.id], call.result).text
                 : state === "saved"
                   ? "The result text of the tool is not the JSON that the page expects. The text is below."
                   : "The words of the note arrive.";
@@ -603,6 +620,61 @@ export function Inspector() {
     }
 
     return <Result call={call} result={result} />;
+  }
+
+  if (call.tool === "forget_note") {
+    const state = noteStateOf(store, call.id, "forget_note");
+    const end = removalEnd(store.failures[call.id], call.result);
+    const view = noteView(calls, call.query, call.id);
+    const note = (state === "saved" ? result?.sections[0] : undefined) ?? view.note;
+    const count = factsRemoved(call.result);
+    const title = {
+      writing: "The agent names a note to remove",
+      waits: "A removal waits for your answer",
+      saving: "Graphiti.Net removes the note",
+      saved: "The note is removed",
+      declined: "The note was not removed",
+      failed: end.unknown ? "The page does not know the result of the removal" : "The note was not removed",
+    }[state];
+    const text =
+      state === "waits"
+        ? readable(view)
+          ? "Answer with Remove or Cancel in the conversation. The note stays in the graph before your answer."
+          : "Answer with Cancel in the conversation. The page cannot show the note, so it does not offer the removal."
+        : state === "saving"
+          ? "The graph removes the note and each fact that only this note states. It then writes the summaries of the entities again."
+          : state === "saved"
+            ? count === null
+              ? "The graph removed the note below."
+              : count === 0
+                ? "The graph removed the note below. No fact had only this note as its source, so no fact is gone."
+                : `The graph removed the note below and ${count} ${count === 1 ? "fact that only this note stated" : "facts that only this note stated"}.`
+            : state === "declined"
+              ? KeptText
+              : state === "failed"
+                ? end.text
+                : "The reference of the note arrives.";
+    return (
+      <>
+        <Calls />
+        <header className="head">
+          <h2>{title}</h2>
+          <p>{text}</p>
+        </header>
+        <Events call={call} />
+        <blockquote className="proposal">
+          <span>{note ? note.section_id : `Note ${call.query || "…"}, which no result of this conversation shows`}</span>
+          {note?.text}
+        </blockquote>
+        {state === "saving" && <div className="graph waiting" aria-hidden="true" />}
+        {state === "saved" && (
+          <details className="raw">
+            <summary>Result text of the tool call (JSON)</summary>
+            <pre>{pretty(call.result)}</pre>
+          </details>
+        )}
+      </>
+    );
   }
 
   const notes = call.tool === "search_notes";
